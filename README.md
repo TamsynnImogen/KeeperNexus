@@ -1,89 +1,171 @@
 # Keeper Nexus
 
-Canonical public repository: [github.com/TamsynnImogen/KeeperNexus](https://github.com/TamsynnImogen/KeeperNexus).
-The active standalone project is published from its local shared worktree to
-GitHub `main`; see `AGENTS.md` for the publishing and archive boundaries.
+Keeper Nexus is a playable dungeon-management development build based on
+[KeeperFX](https://github.com/dkfans/keeperfx). It adds an OpenGL world renderer
+with animated 3D creatures, creature-specific lairs, redesigned room scenery,
+and a refreshed interface. The Arena has a recessed training floor reached by
+stairs. The Sandbox lets you build rooms and inspect the creature roster.
 
-An independent, Rust-based, fully 3D, cubic voxel dungeon-management game and
-modding platform. Multiple factions and rulesets will share a modern engine
-without requiring identical creatures, rooms, resources, or progression.
+![Keeper Nexus Sandbox showing lairs, the Beast Den, treasury gold, creatures and the Units sidebar](docs/screenshots/dungeon-overview.png)
 
-**Status: Phase 0 foundation, November 2026.** Full game development and production
-3D assets are planned for 2027. This repository currently builds a small spatial
-library. It does not launch a game, render terrain, load mods, or convert maps.
+[View the screenshot gallery](docs/screenshots.md)
 
-The former KeeperFX Rust port is discontinued. Its source, uncommitted work,
-and history have been preserved; see [the reset report](docs/reset-report.md).
-The active tree contains no legacy engine, original game assets, FFI bridges,
-or dependency on a Dungeon Keeper/KeeperFX installation. Archived legacy
-history and the preserved former port are local recovery/reference material;
-they are not part of the public standalone project or the architecture of the
-new game.
+The screenshots show a local installation with optional art and creature packs
+enabled. Start from a full KeeperFX installation with the required Dungeon Keeper
+data, then apply a Keeper Nexus build. Local graphics packs and third-party
+Workshop assets can be added to that installation according to their licences.
 
-## Direction
+## KeeperFX upstream
 
-- Cubic terrain with digging, claiming, reinforcement, and destructible materials.
-- One playable dungeon surface initially, with 3D coordinates and storage that
-  leave room for later vertical expansion.
-- Detailed animated 3D creatures, PBR rooms/equipment, lighting, shadows, and effects.
-- External content definitions, optional modules, factions, campaigns, and mods.
-- Android ARM64 and x86_64 are the first prototype priorities; ARMv7 and x86
-  remain candidate targets gated on engine, NDK, and budget evidence. ARM64
-  desktop portability is also a goal. These are not release promises. See
-  [platform support](docs/platform-support.md).
-- A separate future converter for selected DK1/KeeperFX maps and campaigns;
-  direct runtime compatibility and full script compatibility are not goals.
-- Original or permission-cleared assets; third-party franchises are references,
-  never an implied permission to distribute their content.
+[KeeperFX website](https://keeperfx.net) · [Keeper Klan community](https://discord.gg/hE4p7vy2Hb)
 
-## Build the foundation
 
-Rust 1.75+ (edition 2021), Cargo, and Python 3.11+ for the example checker.
-The local verification report records the actual tested toolchain. No graphics
-engine, network fetch, original game data, or system libraries are required.
+### About KeeperFX
+
+KeeperFX (Dungeon Keeper Fan eXpansion) is an open-source project that aims to fix up, enhance and modernize 
+the classic dungeon management game, [Dungeon Keeper](https://en.wikipedia.org/wiki/Dungeon_Keeper).
+This project is dedicated to providing an improved and customizable gaming experience while staying true to the spirit of the original game.
+
+KeeperFX is a standalone game but requires a copy of the original game files as proof of ownership.
+These files can be automatically copied from your old CDs, or from a digital edition like the ones from EA or GOG.
+
+Originally, KeeperFX started out as a decompilation project, where we took the original game executables and reversed them back into usable code. 
+Currently the whole codebase of Dungeon Keeper is remade and all code has been rewritten.
+
+
+### Upstream features
+
+- Windows 7/10/11 and Linux support
+- Higher screen resolutions
+- Increased FPS, decoupled gfx and game logic
+- Improved and modernized controls
+- Many bugfixes
+- Map, campaign and modding customizability
+- Improved AI
+- Modern multiplayer protocol
+- Additional campaigns, maps, creatures and other content
+- ...
+
+
+## How to play
+
+Installation instructions and a FAQ can be found on the [Github Wiki](https://github.com/dkfans/keeperfx/wiki).
+
+On Linux, see [KeeperFX on Linux](docs/linux.md).
+
+Keeper Nexus can use local KeeperFX Enhanced artwork for menus, campaign landviews, the parchment map,
+loading and splash screens, the torture chamber, interface sprites, and cinematics.
+Generate the optional pack with Python, Pillow, NumPy, and the Enhanced project's `dernc` tool.
 
 ```sh
-cargo build --workspace --locked --offline
-cargo test --workspace --locked --offline
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked --offline -- -D warnings
-python3 tools/check_examples.py
+python tools/import_enhanced_ui.py "../KeeperFX - Enhanced" out/stock-run config/fxdata/nexus-hd-ui.zip
+cp config/fxdata/nexus-hd-ui.zip out/stock-run/fxdata/
+cp -a config/fxdata/nexus-hd-movies out/stock-run/fxdata/
 ```
 
-`crates/nexus-world` contains only signed 3D positions and checked chunk addressing.
-`examples/phase0` contains synthetic, preliminary format examples, not playable
-content. The Python checker checks those fixtures; it is not a runtime loader or
-a general content validator. The CI workflow is prepared for Linux, Windows,
-and macOS; local checks alone do not prove those platforms or graphics drivers.
-Android ABI library compile checks target `aarch64-linux-android`,
-`armv7-linux-androideabi`, `x86_64-linux-android`, and `i686-linux-android`.
-Compile checks are not an Android APK build or proof of device, graphics,
-touch-input, suspend/resume, or storage acceptance; 32-bit graphics/device
-support is not established by compilation.
+Both renderers load the pack from `fxdata`. The game uses the original assets for missing or
+mismatched entries. HD campaign art covers the original Dungeon Keeper campaign.
 
-## Design documents
+To use a local `dungeonkeeperii.zip` font archive, run the importer with Pillow and fontTools installed.
+The generated font pack belongs in the game's `fxdata` directory. The original fonts supply fallback glyphs.
 
-| Document | Purpose |
-| --- | --- |
-| [Architecture](docs/architecture.md) | Responsibilities, dependency direction, future crate split |
-| [Engine evaluation](docs/engine-evaluation.md) | Bevy, Fyrox, and wgpu trade-offs and selection gate |
-| [Platform support](docs/platform-support.md) | Portability goals, target evidence, and open platform decisions |
-| [Voxel world](docs/voxel-world.md) | 3D model, playable surface, terrain catalogue |
-| [Native formats](docs/native-formats.md) | Draft content, map, campaign, and save boundaries |
-| [Gameplay systems](docs/gameplay-systems.md) | Modular gameplay responsibilities and factions |
-| [Modding](docs/modding.md) | Definitions, dependencies, overrides, script boundary |
-| [Legacy converter](docs/legacy-converter.md) | Offline conversion, compatibility reporting, correction |
-| [Asset pipeline](docs/asset-pipeline.md) | Tripo/Blender/glTF proposal and asset admission |
-| [Roadmap](docs/roadmap.md) | Milestones, dependencies, acceptance criteria |
-| [Decision register](docs/decisions.md) | Current direction and unresolved design questions |
-| [Reset report](docs/reset-report.md) | Audit, archive, removal/retention, recovery |
-| [Verification](docs/verification.md) | Checks actually run and their limits |
+```sh
+python tools/import_dungeonkeeperii_font.py ~/Downloads/dungeonkeeperii.zip out/stock-run/fxdata/nexus-font.zip
+```
 
-## Licensing and provenance
+The OpenGL renderer can load lossless RGBA8 KTX2 companions for the 512-pixel terrain and model textures.
+Generate them beside the original PNGs with Python and Pillow.
 
-The existing GPL-2.0-or-later code licensing is retained for this foundation;
-`LICENSE` contains the existing GPL v2 text. No relicensing decision was made.
-The new Rust code was written afresh; no archived implementation was copied.
-Asset and mod licences must be declared independently. See
-[provenance](docs/provenance.md). This is an independent genre-inspired project,
-not an official Dungeon Keeper or KeeperFX release.
+```sh
+python tools/convert_world_textures_ktx2.py out/stock-run
+```
+
+Companions store raw RGBA8 pixels and can be larger than the PNGs. The game uses the PNG when a
+companion is unavailable, invalid, or older than the PNG. Rerun the converter after editing source art.
+
+You will need the original Dungeon Keeper files, either from an old CD or from the digital edition available on
+[EA](https://www.ea.com/games/dungeon-keeper/dungeon-keeper),
+[GOG](https://www.gog.com/game/dungeon_keeper)
+or [Steam](https://store.steampowered.com/app/1996630/Dungeon_Keeper_Gold/).
+
+
+## Development
+To get started with KeeperFX development, refer to the [Development Guide](https://github.com/dkfans/keeperfx/wiki/Building-KeeperFX) for 
+detailed instructions on setting up a development environment and building KeeperFX from source.
+For a native Linux build, see [Building from source](docs/linux.md#building-from-source).
+
+Keeper Nexus builds its model parser and render frame handoff with `rustc` (Rust 1.74 or newer).
+For a 32-bit Windows build that targets Windows 7, install the Rust 1.77.2 MinGW target and select it before building.
+
+```sh
+rustup toolchain install 1.77.2 --profile minimal --target i686-pc-windows-gnu
+RUSTUP_TOOLCHAIN=1.77.2 ./build-cmake.sh
+```
+
+Run the Rust tests with `rustc --edition=2021 --test src/kfx/rust/lib.rs -o out/rust-tests` and `out/rust-tests`.
+
+If you wish to discuss development, you can join the [Keeper Klan discord](https://discord.gg/hE4p7vy2Hb) and ask to 
+be added to the KeeperFX development channel.
+
+
+## Components
+| Component | Language | Info |
+|---|---|---|
+| [KeeperFX](https://github.com/dkfans/keeperfx) | C, C++ | - |
+| [Launcher](https://github.com/dkfans/keeperfx-launcherwx) | C++ | Official Launcher to edit settings and start the game with run options. |
+| [FXGraphics](https://github.com/dkfans/FXGraphics) | - | Sources of KeeperFX graphics files. |
+| [FXSounds](https://github.com/dkfans/FXsounds) | - | Sources of KeeperFX audio files. |
+| [Masterserver](https://github.com/dkfans/keeperfx-masterserver) | PHP (CLI) | Multiplayer masterserver. Allows players to easily find public lobbies of others. |
+| [Website](https://github.com/dkfans/keeperfx-website) | PHP | https://keeperfx.net |
+
+
+## Tools
+| Tool | Usage |
+|---|---|
+| sndbanker | Makes usable ingame sounds from SFX archives. |
+| po2ngdat | Converts `.po` files (language) to `.dat`. |
+| png2bestpal | Decides the best in-game color palette for an image and creates a `.pal` file. |
+| png2ico | Converts `.png` files to `.ico`. |
+| pngpal2raw | Creates a `.raw` image file that can be used by the game from a `.png` and a `.pal` (palette) file. The palette file can be created with _png2bestpal_. |
+| rnctools | Handles the RNC compression of many original DK data files. |
+| dkillconv | An unfinished tool to convert a map to a text based format. |
+
+
+## Further Improvements
+KeeperFX could be further improved in these key areas:
+- Multiplayer performance and features
+- Expand and improve AI / Computer player behavior
+- Improve pathfinding performance
+- Expand creative freedom for modders even further
+- Native cross-platform support
+- Improve code readability and maintainability
+- Lua support
+- ...
+
+
+## Contributing
+
+Open a [Keeper Nexus issue](https://github.com/TamsynnImogen/KeeperNexus/issues)
+or submit a pull request for changes to this project. Report upstream issues in
+[KeeperFX](https://github.com/dkfans/keeperfx/issues) when they reproduce there.
+
+
+## Upstream code signing
+
+KeeperFX uses free code signing from [SignPath.io](https://about.signpath.io/)
+and a certificate from the [SignPath Foundation](https://signpath.org/).
+
+
+## License
+This project is licensed under the [GNU General Public License v2.0](LICENSE).
+Feel free to use, modify, and distribute it according to the terms of this license.
+
+### Keeper Nexus MCP Assist
+
+In a single-player dungeon, right-click **Assist** and turn **MCP Assist** on. Configure an MCP client to launch the stdio command `python3 /path/to/KeeperNexus/tools/keeper_nexus_mcp.py`. It connects to localhost on port 5599 by default. Use `--port` to match a different `API_PORT` from `keeperfx.cfg`.
+
+The client can read keeper status, inspect explored terrain, and mark or clear worker dig orders. Toggle **MCP Assist** off to disconnect it.
+
+### Starting ritual knowledge in maps
+
+Temple workers discover rituals while they have no preparation work. A map can start a keeper with a known ritual by putting `RITUAL_AVAILABLE(PLAYER0,FORTIFY,1)` in its level script, or by calling `PLAYER0:set_ritual_available("FORTIFY", true)` in Lua.

@@ -1,0 +1,405 @@
+# Extra strings 
+# The aliases in translation.toml can be used in cfgs anywhere a text id is used. Make sure they are unique or they will get overwritten.
+# It's possible to add additional translation.toml files in the CONFIGS_LOCATION folder of campaigns, maps and mods, or in LEVELS_LOCATION when named `map0####.translation.toml`
+
+# BEHOLDER_NAME could be used on the NameTextID for creatrs/beholder.cfg
+[BEHOLDER_NAME]
+# short comment about the string can go here
+# name of a creature
+# floating monster with a large central eye and many eyestalks, each with a smaller eye
+ENG = "Beholder"
+# when a string has been machine translated, we mark it with an underscore so we can easily find them and improve them later
+# a translator who speaks the language can remove the underscore when he validates or corrects the translation
+_CHI = "眼魔"
+# if traditional chinese hasn't been translated it'll fallback on CHI
+#CHT = 
+# other languages (or when chi is also missing) will fallback on ENG 
+# so in this case the Dutch,German and Swedish are technically redundant in this example as it's same word as ENG 
+_CZE = "Pozorovatel"
+DUT = "Beholder"
+_FRE = "Œil maléfique"
+GER = "Betrachter"
+_ITA = "Osservatore"
+JPN = "ビホルダー"
+_KOR = "비홀더"
+_LAT = "Oculus Malignus"
+_POL = "Obserwator"
+_POR = "Observador"
+RUS = "Злобоглаз"
+_SPA = "Vigilante"
+_SWE = "Beholder"
+_UKR = "Спостерігач"
+
+[DARK_ANGEL_NAME]
+# name of a creature
+ENG = "Dark Angel"
+_CHI = "黑暗天使"
+_CZE = "Temný anděl"
+DUT = "Engel des Doods"
+_FRE = "Ange déchu"
+_GER = "Gefallener Engel"
+_ITA = "Angelo oscuro"
+JPN = "ダークエンジェル"
+_KOR = "다크 엔젤"
+_LAT = "Angelus Obscurus"
+_POL = "Upadły Anioł"
+_POR = "Anjo Caído"
+RUS = "Падший ангел"
+_SPA = "Ángel caído"
+_SWE = "Fallen ängel"
+_UKR = "Падший янгол"
+
+[TORTURER_NAME]
+# name of a creature
+# the dude who normally stands in the torture chamber next to the tables,
+# but now just wander around as its own unit
+ENG = "Torturer"
+_CHI = "拷问者"
+_CZE = "Mučitel"
+DUT = "Folteraar"
+_FRE = "Bourreau"
+_GER = "Folterknecht"
+_ITA = "Torturatore"
+JPN = "拷問官"
+_KOR = "고문관"
+_LAT = "Torturator"
+_POL = "Oprawca"
+_POR = "Torturador"
+RUS = "Палач"
+_SPA = "Torturador"
+_SWE = "Torterare"
+_UKR = "Кат"
+
+# Strings can also be used in level scripts. Example:
+# IF(PLAYER0,TORTURER >= 1)
+#    DISPLAY_INFORMATION(TORTURER_JOIN)
+# ENDIF
+[TORTURER_JOIN]
+ENG = "A Torturer has escaped a torture room and joined your dungeon. Let's see what else he can do."
+_GER = "Ein Folterknecht ist aus einem Folterraum entkommen und hat sich deinem Verlies angeschlossen. Mal sehen, was er sonst noch kann."
+DUT = "Een folteraar is uit een folterkamer ontsnapt en heeft zich bij je kerker aangesloten. Laten we eens kijken wat hij nog meer kan."
+_CHI = "一个拷问者从拷问室逃了出来，加入了你的地下城。让我们看看他还能做些什么。"
+RUS = "Палач сбежал из пыточной и пришел в Ваше подземелье. Посмотрим, на что еще он способен."
+
+[BEHOLDER_JOIN]
+# this one is just an example for maps where multiline messages are needed
+# toml can do multiline by using 3 quotes like this
+ENG = """A Beholder has joined you. These large, orb-shaped beings have several eyestalks and one central eye, each containing powerful magic. 
+They feel an intense hatred for anything they can see, but especially for those that mock their lack of ears."""
+_CHI = """一只眼魔加入了你。这个巨大、球状的生物长有多个眼梗和一只中央眼睛，每只眼睛都蕴含强大的魔法。  
+它们对一切能看见的东西都怀有强烈的憎恨，尤其是那些嘲笑它们没有耳朵的生物。"""
+_CZE = """K tobě se připojil Pozorovatel. Tito velcí, kulovití tvorové mají několik očních stopkách a jedno centrální oko, z nichž každé obsahuje mocnou magii.  
+Cítí silnou nenávist ke všemu, co mohou spatřit, zejména k těm, kteří si tropí posměch z jejich absence uší."""
+DUT = """Een Beholder heeft zich bij je aangesloten. Deze grote, bolvormige wezens hebben meerdere oogstelen en één centraal oog, elk met krachtige magie.  
+Ze voelen een intense haat voor alles wat ze kunnen zien, vooral voor degenen die hun gebrek aan oren belachelijk maken."""
+_FRE = """Un Œil maléfique vous a rejoint. Ces grandes créatures sphériques possèdent plusieurs pédoncules oculaires et un œil central, chacun contenant une puissante magie.  
+Ils éprouvent une haine intense envers tout ce qu’ils peuvent voir, surtout ceux qui se moquent de leur absence d’oreilles."""
+GER = """Ein Betrachter hat sich dir angeschlossen. Diese großen, kugelförmigen Wesen besitzen mehrere Augenstiele und ein zentrales Auge, die jeweils mächtige Magie enthalten.  
+Sie empfinden einen intensiven Hass gegenüber allem, was sie sehen können, besonders gegenüber denen, die sich über ihre fehlenden Ohren lustig machen."""
+_ITA = """Un Osservatore si è unito a te. Queste grandi creature sferiche possiedono numerosi peduncoli oculari e un occhio centrale, ciascuno contenente una potente magia.  
+Provano un odio intenso verso tutto ciò che possono vedere, soprattutto verso chi deride la loro mancanza di orecchie."""
+JPN = """ビホルダーがお前の手下に加わった。これ等の巨大な球状の存在は、複数の眼柄と一つの中心の目を持ち、それぞれが強力な魔法を宿している。  
+彼らは自分が見えるあらゆるものに強い憎しみを抱き、とりわけ耳がないことを嘲る者を激しく嫌う。"""
+_KOR = """비홀더가 당신에게 합류했습니다. 이 거대한 구형 생명체는 여러 개의 눈줄기와 하나의 중앙 눈을 가지고 있으며, 각각 강력한 마법을 품고 있습니다.  
+그들은 자신이 볼 수 있는 모든 것에 강한 증오를 느끼며, 특히 귀가 없다는 것을 조롱하는 존재를 가장 싫어합니다."""
+_LAT = """Oculus Malignus te iunxit. Haec magnae, orbiculares creaturae multos oculorum stipites et unum oculum centralem habent, quorum quisque potentem magicam continet.  
+Intensum odium sentiunt erga omnia quae videre possunt, praesertim eos qui defectum aurium irrident."""
+_POL = """Obserwator dołączył do ciebie. Te duże, kuliste istoty mają liczne oczodoły i jedno centralne oko, z których każde zawiera potężną magię.  
+Czują intensywną nienawiść do wszystkiego, co mogą zobaczyć, zwłaszcza do tych, którzy wyśmiewają się z ich braku uszu."""
+_POR = """Um Observador juntou-se a ti. Estas grandes criaturas esféricas possuem vários pedúnculos oculares e um olho central, cada um contendo magia poderosa.  
+Sentem um ódio intenso por tudo o que conseguem ver, especialmente por aqueles que zombam da sua falta de orelhas."""
+RUS = """Злобоглаз присоединился к Вам. Эти огромные шарообразные создания представляют собой гигантский глаз, от которого отходит несколько отростков, на которых расположены глаза поменьше. Каждый из этих глаз способен применять мощные заклинания.  
+Они страшно ненавидят все, что видят, особенно тех, кто смеется над тем, что у них нет ушей."""
+_SPA = """Un Vigilante se ha unido a ti. Estas grandes criaturas esféricas tienen varios pedúnculos oculares y un ojo central, cada uno con poderosa magia.  
+Sienten un intenso odio hacia todo lo que pueden ver, especialmente hacia quienes se burlan de su falta de orejas."""
+_SWE = """En Beholder har anslutit sig till dig. Dessa stora, klotformade varelser har flera ögonstjälkar och ett centralt öga, var och en med kraftfull magi.  
+De känner ett intensivt hat mot allt de kan se, särskilt mot dem som hånar deras avsaknad av öron."""
+_UKR = """Спостерігач приєднався до вас. Ці великі кулясті істоти мають кілька очних відростків і одне центральне око, кожне з яких містить потужну магію.  
+Вони відчувають сильну ненавист до всього, що можуть бачити, особливо до тих, хто насміхається з їх відсутності вух."""
+
+[ROOM_ALCHEMY_LAB_NAME]
+ENG = "Alchemy Lab"
+[ROOM_ALCHEMY_LAB_TIP]
+ENG = "Assign an alchemist to brew potions. The first batch reveals the recipe. Each tile stores one potion."
+[POTION_PANEL_TIP]
+ENG = "Brew a potion to reveal it here. Select an available potion and click revealed ground to throw it."
+[NEXUS_MCP_ASSIST_TIP]
+ENG = "Allow a local MCP client to inspect the dungeon and issue dig orders. Single player only."
+[RITUAL_PANEL_TIP]
+ENG = "Rituals: idle Temple worshippers discover rituals. Select a known ritual to prepare, then activate it here."
+[POTION_HASTE_NAME]
+ENG = "Haste Potion"
+[POTION_HASTE_TIP]
+ENG = "Haste Potion: speeds up your creatures in the cloud."
+[POTION_HELLFIRE_NAME]
+ENG = "Hellfire Potion"
+[POTION_HELLFIRE_TIP]
+ENG = "Hellfire Potion: Burns nearby creatures that belong to other players."
+[POTION_FREEZE_NAME]
+ENG = "Freeze Potion"
+[POTION_FREEZE_TIP]
+ENG = "Freeze Potion: freezes every creature in the cloud solid for a while, your own included."
+
+[NEXUS_ANNEX_NAME]
+ENG = "Annex"
+
+[NEXUS_ANNEX_TIP]
+ENG = "Claim nearby neutral ground or excavate a neighbouring wall."
+
+[NEXUS_UNCLAIM_NAME]
+ENG = "Unclaim"
+
+[NEXUS_UNCLAIM_TIP]
+ENG = "Return your claimed floor or reinforced wall to neutral terrain."
+
+[NEXUS_VOLCANIC_BRIDGE_NAME]
+ENG = "Volcanic Bridge"
+
+[NEXUS_VOLCANIC_BRIDGE_TIP]
+ENG = "Raise a neutral crossing over water or lava."
+
+[NEXUS_WORKER_RALLY_NAME]
+ENG = "Worker Rally"
+
+[NEXUS_WORKER_RALLY_TIP]
+ENG = "For one minute, your workers prioritise jobs near the flag."
+
+[NEXUS_IMPASSE_NAME]
+ENG = "Impasse"
+
+[NEXUS_IMPASSE_TIP]
+ENG = "Stop workers claiming ground in the marked area for one minute."
+
+[NEXUS_RECALL_NAME]
+ENG = "Recall"
+
+[NEXUS_RECALL_TIP]
+ENG = "Return one friendly minion to the Dungeon Heart."
+
+[NEXUS_FORGE_NAME]
+ENG = "Forge"
+
+[NEXUS_FORGE_TIP]
+ENG = "Repair a friendly defence or rearm an empty trap."
+
+[NEXUS_SHACKLE_NAME]
+ENG = "Shackle"
+
+[NEXUS_SHACKLE_TIP]
+ENG = "Suppress an enemy trap for ten seconds."
+
+[NEXUS_ENRAGE_NAME]
+ENG = "Enrage"
+
+[NEXUS_ENRAGE_TIP]
+ENG = "Increase melee damage and vulnerability for twelve seconds."
+
+[NEXUS_SHOCKWAVE_NAME]
+ENG = "Shockwave"
+
+[NEXUS_SHOCKWAVE_TIP]
+ENG = "Push creatures away from the point of impact."
+
+[NEXUS_MAGICAL_MEAT_NAME]
+ENG = "Magical Meat"
+
+[NEXUS_MAGICAL_MEAT_TIP]
+ENG = "Conjure a clutch of edible micropiglets."
+
+[NEXUS_BLOOD_MONEY_NAME]
+ENG = "Blood Money"
+
+[NEXUS_BLOOD_MONEY_TIP]
+ENG = "Turn a willing minion or a prisoner into collectable gold."
+
+[NEXUS_GILD_NAME]
+ENG = "Gild"
+
+[NEXUS_GILD_TIP]
+ENG = "Pay one wage in advance, or restore a golden Sentinel."
+
+[NEXUS_CHILL_NAME]
+ENG = "Chill"
+
+[NEXUS_CHILL_TIP]
+ENG = "Protect nearby tiles from damage and cool Brimstone into earth."
+
+[NEXUS_CAUTERIZE_NAME]
+ENG = "Cauterize"
+
+[NEXUS_CAUTERIZE_TIP]
+ENG = "Increase damage to nearby tiles and thaw Permafrost."
+
+[NEXUS_BOMBARD_NAME]
+ENG = "Bombard"
+
+[NEXUS_BOMBARD_TIP]
+ENG = "A cannon that can be slapped to toggle faster firing at the cost of its own health."
+
+[NEXUS_BLADE_LOTUS_NAME]
+ENG = "Blade Lotus"
+
+[NEXUS_BLADE_LOTUS_TIP]
+ENG = "Cuts and pushes enemies that come within reach."
+
+[NEXUS_ALCHEMINE_NAME]
+ENG = "Alchemine"
+
+[NEXUS_ALCHEMINE_TIP]
+ENG = "Drop a brewed potion on the mine to arm it. Enemies or a slap trigger it."
+
+[NEXUS_RAMPART_NAME]
+ENG = "Rampart"
+
+[NEXUS_RAMPART_TIP]
+ENG = "Protects nearby friendly defences from part of the damage they take."
+
+[NEXUS_AUGRUM_WALL_NAME]
+ENG = "Augrum Wall"
+
+[NEXUS_AUGRUM_WALL_TIP]
+ENG = "Unpacks into reinforced Augrum masonry."
+
+[NEXUS_WELL_OF_SOULS_NAME]
+ENG = "Well of Souls"
+
+[NEXUS_WELL_OF_SOULS_TIP]
+ENG = "Drains enemies and spends the stored souls to summon defenders."
+
+[NEXUS_SENTINEL_NAME]
+ENG = "Sentinel"
+
+[NEXUS_SENTINEL_TIP]
+ENG = "Awakens as a golden guardian when an enemy approaches."
+
+[NEXUS_PORTCULLIS_NAME]
+ENG = "Portcullis"
+
+[NEXUS_PORTCULLIS_TIP]
+ENG = "A free-standing gate that can link across wide corridors."
+
+[NEXUS_GLACIAL_NAME]
+ENG = "Glacial Door"
+
+[NEXUS_GLACIAL_TIP]
+ENG = "When locked, grows stronger and protects neighbouring walls."
+
+[NEXUS_POTION_WORK_A_LOT_NAME]
+ENG = "Work-A-Lot"
+
+[NEXUS_POTION_WORK_A_LOT_TIP]
+ENG = "Double work output for friendly creatures in the splash."
+
+[NEXUS_POTION_WISDOM_JUICE_NAME]
+ENG = "Wisdom Juice"
+
+[NEXUS_POTION_WISDOM_JUICE_TIP]
+ENG = "Award experience to friendly creatures in the splash."
+
+[NEXUS_POTION_TRANSMUTATION_NAME]
+ENG = "Transmutation"
+
+[NEXUS_POTION_TRANSMUTATION_TIP]
+ENG = "Create gold from earth and transform casualties into riches."
+
+[NEXUS_POTION_SPIRIT_WORKERS_NAME]
+ENG = "Spirit Workers"
+
+[NEXUS_POTION_SPIRIT_WORKERS_TIP]
+ENG = "Call five temporary, fast-working diggers."
+
+[NEXUS_POTION_FROST_WEAVER_NAME]
+ENG = "Frost Weaver"
+
+[NEXUS_POTION_FROST_WEAVER_TIP]
+ENG = "Summon a temporary guardian with a slowing aura."
+
+[NEXUS_POTION_THUNDERLING_NAME]
+ENG = "Thunderling"
+
+[NEXUS_POTION_THUNDERLING_TIP]
+ENG = "Summon a storm guardian and blast back nearby foes."
+
+[NEXUS_POTION_REANIMATION_NAME]
+ENG = "Reanimation"
+
+[NEXUS_POTION_REANIMATION_TIP]
+ENG = "Raise brief-lived explosive spirits from bodies or prisoners."
+
+[NEXUS_POTION_WORMHOLE_NAME]
+ENG = "Wormhole"
+
+[NEXUS_POTION_WORMHOLE_TIP]
+ENG = "Open a five-second rift that pulls nearby creatures to your Heart and cracks its outer walls."
+
+[NEXUS_ARENA_NAME]
+ENG = "Arena"
+
+[NEXUS_ARENA_TIP]
+ENG = "Train beasts and minions through combat drills."
+
+[NEXUS_BEAST_DEN_NAME]
+ENG = "Beast Den"
+
+[NEXUS_BEAST_DEN_TIP]
+ENG = "Recruits beasts from the pit pool. Beasts prefer to make their beds here and use a Lair when the Den is full."
+
+[NEXUS_SPIRIT_CHAMBER_NAME]
+ENG = "Spirit Chamber"
+
+[NEXUS_SPIRIT_CHAMBER_TIP]
+ENG = "Convert the remains of fallen creatures into experience for your living minions."
+
+[NEXUS_TAVERN_NAME]
+ENG = "Tavern"
+
+[NEXUS_TAVERN_TIP]
+ENG = "Feed your minions and improve their mood when they eat here."
+
+[SLAB_BLOOD_TIP]
+ENG = "Blood: A pool of blood. Creatures wade through it like water, and wooden bridges can cross it."
+[SLAB_TOXIC_WASTE_TIP]
+ENG = "Toxic Waste: Bubbling sludge. Creatures wade through it unharmed, but only stone bridges can cross it."
+[SLAB_PERMAFROST_TIP]
+ENG = "Permafrost: Frozen earth that cannot be dug. Explosions, fire or nearby lava thaw it into earth."
+[SLAB_BRIMSTONE_TIP]
+ENG = "Brimstone: Volatile rock that cannot be dug. An explosion ignites it, blasting the whole seam and the earth around it."
+
+[NEXUS_KEEPER_GOLD]
+ENG = "Keeper's gold"
+
+[NEXUS_MANA_DISABLED]
+ENG = "Mana is disabled"
+
+[NEXUS_MANA_TOTAL]
+ENG = "Total mana"
+
+[NEXUS_MANA_AVAILABLE]
+ENG = "Available mana"
+
+[NEXUS_MANA_GAIN_PER_SECOND]
+ENG = "Mana generated per second"
+
+[NEXUS_MANA_PURPLE_LOCKED]
+ENG = "Purple locked (workers)"
+
+[NEXUS_MANA_ORANGE_LOCKED]
+ENG = "Orange locked (defences and upkeep)"
+
+[NEXUS_EVENT_FIRST_POTION]
+ENG = "New potion brewed"
+
+[NEXUS_EVENT_FIRST_DEFENCE]
+ENG = "New defence manufactured"
+
+[NEXUS_CASINO_NAME]
+ENG = "Casino"
+
+[NEXUS_CASINO_TIP]
+ENG = "Creatures gamble with their wages. Click the payout sign at an open edge to switch between generous odds and a house edge."
+
+[NEXUS_CASINO_GENEROUS]
+ENG = "Casino payout: Generous"
+
+[NEXUS_CASINO_HOUSE_EDGE]
+ENG = "Casino payout: House edge"

@@ -1,0 +1,10 @@
+Workshop Cultist creatures by Erminio Lucente.
+Original KeeperFX Workshop releases 650 through 663, installed using the locally archived downloads.
+https://keeperfx.net/workshop/user/ErminioLucente
+
+The original sprite packs are retained. Keeper Nexus uses stock equivalents for Workshop
+abilities that depend on the original faction's configuration. The Necromancer and Witch
+have native summon abilities for the Cultist Zombie and Grimalkin.
+
+The author credits the KeeperFX community, Team Silent, Konami, EA, and Bullfrog.
+Custom content is for personal, non-commercial use, as stated in the author's Factions release.

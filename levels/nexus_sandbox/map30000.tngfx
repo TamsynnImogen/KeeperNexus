@@ -1,0 +1,82 @@
+[common]
+ThingsCount = 9
+
+[thing0]
+ThingType = "Object"
+SubtypeStringID = "SOUL_CONTAINER"
+Ownership = 0
+SubtileX = [127, 128]
+SubtileY = [127, 128]
+SubtileZ = [3, 0]
+
+[thing1]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [121, 128]
+SubtileY = [121, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing2]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [127, 128]
+SubtileY = [121, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing3]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [133, 128]
+SubtileY = [121, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing4]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [121, 128]
+SubtileY = [127, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing5]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [133, 128]
+SubtileY = [127, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing6]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [121, 128]
+SubtileY = [133, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing7]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [127, 128]
+SubtileY = [133, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1
+
+[thing8]
+ThingType = "Creature"
+SubtypeStringID = "IMP"
+Ownership = 0
+SubtileX = [133, 128]
+SubtileY = [133, 128]
+SubtileZ = [1, 0]
+CreatureLevel = 1

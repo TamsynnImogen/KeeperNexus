@@ -1,0 +1,54 @@
+[CULTIST_ACOLYTE_NAME]
+ENG = "Cultist Acolyte"
+
+[CULTIST_ASSASSIN_NAME]
+ENG = "Cultist Assassin"
+
+[CULTIST_EXECUTIONER_NAME]
+ENG = "Cultist Executioner"
+
+[CULTIST_MERCENARY_NAME]
+ENG = "Cultist Mercenary"
+
+[CULTIST_NECROMANCER_NAME]
+ENG = "Cultist Necromancer"
+
+[CULTIST_ZOMBIE_NAME]
+ENG = "Cultist Zombie"
+
+[CULTIST_PLAGUE_DOCTOR_NAME]
+ENG = "Cultist Plague Doctor"
+
+[CULTIST_SERVANT_NAME]
+ENG = "Cultist Servant"
+
+[CULTIST_SLAVE_NAME]
+ENG = "Cultist Slave"
+
+[CULTIST_VIXEN_NAME]
+ENG = "Cultist Vixen"
+
+[CULTIST_WARLOCK_NAME]
+ENG = "Cultist Warlock"
+
+[CULTIST_WITCH_NAME]
+ENG = "Cultist Witch"
+
+[CULTIST_GRIMALKIN_NAME]
+ENG = "Cultist Grimalkin"
+
+[CULTIST_TYRANT_NAME]
+ENG = "Cultist Tyrant"
+
+
+[CULTIST_ZOMBIE_TIP]
+ENG = "Raise two Cultist Zombies."
+
+[CULTIST_GRIMALKIN_TIP]
+ENG = "Summon a Cultist Grimalkin."
+
+[CULTIST_ZOMBIE_HOST_TIP]
+ENG = "Raise three experienced Cultist Zombies."
+
+[CULTIST_SKELETONS_TIP]
+ENG = "Summon a band of Skeletons."

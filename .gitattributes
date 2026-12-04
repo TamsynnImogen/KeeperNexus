@@ -1,6 +1,10 @@
+﻿# Autodetect text files
 * text=auto
-*.rs text eol=lf
-*.md text eol=lf
-*.toml text eol=lf
-*.json text eol=lf
-*.py text eol=lf
+
+# Detection overriding patterns
+*.map text
+*.cfg text
+*.c text
+*.cpp text
+*.h text
+*.sh text eol=lf

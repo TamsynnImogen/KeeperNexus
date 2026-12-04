@@ -1,0 +1,11 @@
+Flying Terror by ben_lp, sprite credit to Danimal.
+https://keeperfx.net/workshop/item/472/flying-terror
+
+Toad Warrior by Shinthoras0815.
+https://keeperfx.net/workshop/item/587/toad-warrior
+
+Imported from the local KeeperFX Enhanced Workshop test packs.
+
+Maggot by ben_lp.
+https://keeperfx.net/workshop/item/738/maggot
+The animation pack supplies no torture animation. Maggot uses its complaint sprite for torture.
