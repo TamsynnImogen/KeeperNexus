@@ -1,0 +1,109 @@
+Keeper Nexus  /  Room references
+
+Generated with the built-in image generation tool from text alone. The shared prompt precedes each room brief. Native output size is 1448 × 1086. Design details can differ from the brief.
+
+Names in brackets give the room and slab keys from config/fxdata/terrain.cfg. The corridor uses 00 for this collection only. The two bridge sheets share room 15.
+
+SHARED PROMPT
+
+Create a high definition 2048 x 1536 landscape 4:3 environment artist's asset sheet for an original dark-fantasy underground strategy game. A single elegant plate of carefully separated, completely visible game-ready-looking 3D objects on continuous neutral medium cool grey matte studio background. NO lettering, no lines, no labels, no logo or borders. Maximize size of each piece. Three orderly horizontal rows with small clear gutters and soft short contact shadows, no overlaps, no clipping. Top third: two thick modular masonry WALL pieces side by side, one straight detailed front elevation of a single repeatable wall bay, one matching L shaped inside corner in high three-quarter view, with flat visible caps. Middle third: THREE separate perfectly SQUARE low floor SLABS in a row, seen nearly directly from above, each with a thin visible bevel, identical footprints, a plain repeating field tile, an edge tile and a special central tile. Bottom third: three or four individual free-standing pieces of ROOM FURNITURE seen in orthographic three-quarter view, full silhouettes, give the signature item extra space. Keep each row large and clear to use as Blender modelling reference. No assembled rooms, scenery, people or characters.
+Art direction: weighty, stylized, tactile hand-painted 3D fantasy miniatures. Oversized bevels, confident sculpted planes, broad graphic silhouettes legible from overhead, hand-hewn midnight blue basalt blocks with chipped pale edges, dark forged iron, selective honey brass butterfly-shaped dovetail repairs, repeating split lozenge insignia. Warm key upper left, cool fill, legible shadows and restrained local glows. Rich material colour, meticulous clean painted detail without grunge noise. Invent distinctive forms from this description alone. No existing IP or recognizable game designs.
+
+07-dungeon-heart.png  [DUNGEON_HEART / HEART_PEDESTAL]
+
+DUNGEON HEART. The seat of power. Oxblood enamel, molten vermilion and brass. Wall has layered stone ribs curving around a red glass slit, paired fluted buttresses and inset bronze arteries. Floor: dark octagonal flagging, perimeter artery channel, radial keyed receiving socket with a crimson halo. Furniture: dominant massive floating luminous ruby heart shaped like an asymmetric anatomical heart sculpted from mineral crystal, aorta chimneys and branching gold veins, hovering above its own squat split iron cradle on stepped stone plinth. Also separate matching artery pylon and a low votive fire bowl.
+
+00-corridor.png  [PRETTY_PATH]
+
+CORRIDOR. Claimed passage. Understated backbone of a dungeon. Wall has three courses of battered heavy basalt, a load-bearing flared pier with brass dovetails, coal-black coping, ochre oil lamp on iron arm and a narrow rust-red cloth ownership tab. Slabs: well-worn staggered grey-blue rectangular flags, narrow side gutter and brass curb, four-way intersection tile with a small central split-diamond brass survey marker. Fixtures: tall square flared reinforcement pier, a brass cage oil lantern on hooked iron wall bracket, low floor drain with bolted grille and a short red forked route pennant on stone base.
+
+01-portal.png  [ENTRANCE / ENTRANCE_ZONE]
+
+PORTAL. Arrival from the depths. Glacial cyan enamel and verdigris bronze. Wall has tall fluted basalt piers, carved concentric ripples tracing an arch over a blind inset with floating cyan droplets. Floor: dark concentric stepped flagging, luminous broken arc inlay at a curb, circular spiral threshold inlaid in square. Furniture: a monumental freestanding summoning gateway with two asymmetrical sweeping hooked stone monoliths locked together by tilted nested bronze rings around a luminous turquoise vertical whirlpool, broad low entry step. Also isolated tuning-fork beacon and low brass offering dish full of turquoise pebbles.
+
+02-treasury.png  [TREASURE / TREASURY_AREA]
+
+TREASURY. Vault for hoards of gold. Wall with thick iron safety straps, brass pressure bolts and a monumental inset coin-shaped combination lock under chunky voussoirs. Floor: finely fitted slate flags, gold counting strip curb, circular inset weighing pan surrounded by gold studs. Furniture: overflowing open angular strongbox with banded lid, separate freestanding stepped hoard of stacked gold bars and scattered coins, brass double pan counting scale on low hardwood table, small bound payroll bag. Emphasize warm gold against charcoal.
+
+03-library.png  [RESEARCH / BOOK_SHELVES]
+
+LIBRARY. Archives and magical research. Wall piers hold a recessed arched bookcase with tightly packed jewel-toned books, brass shelf stops and blue lapis voussoirs. Floor: blue black squared slate, lapis and ivory interlaced edge border, compass rose with eight pointed quill motif. Furniture: signature broad double sided oak research desk with tilted open vellum folio, inkwell, blue glass reading lamp and scrolls, separate chunky double bookcase with arched top, a rotating brass celestial globe on pedestal and low reading stool. No writing.
+
+04-prison.png  [PRISON / PRISON_AREA]
+
+PRISON. Gaol. Cold iron and muted ochre. Wall with a recessed barred inspection hatch, thick rust-flecked iron uprights wedged into stone, keys on a ring, tarnished padlock. Slabs: damp broad grey pavers with straw wisps, linear grated gutter at edge, sunken iron grate with centre ring. Furniture: a complete squat square prison cage of thick widely spaced wrought iron bars and a heavy visible door lock on stone plinth, separate modular bar fence section with end posts, straw pallet on split boards and wooden water pail. Empty.
+
+05-torture-chamber.png  [TORTURE / TORTURE_AREA]
+
+TORTURE CHAMBER. Sinister medieval interrogation chamber. Empty and non-graphic. Wall with oxidised copper wheel and hanging chain loops over dark red fired brick recess, black radial ironwork, amber lamp. Floor: red-black rectangular brick, bronze gutter under iron lattice, circular flush capstan mount with radial bolts. Furniture: ominous oversized empty oak tilting rack table with roller at both ends, broad leather buckles and bronze crank, a separate upright wooden pillory, lidded charcoal brazier with orange embers, tool stool. No blood or victims.
+
+06-training-room.png  [TRAINING / TRAINING_AREA]
+
+TRAINING ROOM. Practice hall. Wall with reinforced oak plank padding under a basalt arch, round practice shield and chevron stripes of faded brick red paint. Floor: end grain wood blocks inset in stone frame, broad stripe of red edge paint with iron bolt strip, circular chalk sparring mark with centre pivot on scuffed boards. Furniture: a large straw and leather training dummy with barrel torso on a timber cross post and weighted stone base, rotating practice quintain with red shield and counterweight bag, freestanding wooden practice sword rack, separate small round straw archery target on tripod.
+
+08-workshop.png  [WORKSHOP / WORKSHOP_AREA]
+
+WORKSHOP. Heavy foundry crafting traps. Wall has inset roaring grated forge vents with bright tangerine coals, heavy black iron straps, copper air pipes, soot black basalt buttresses. Floor: heat-stained square stone flags, steel rail and riveted curb, central perforated iron cooling grate glowing underneath. Furniture: large distinctive squat smelting furnace with brass hood, orange firebox and side bellows, separate broad steel anvil bolted to oak stump with hammer, tool bench with attached vice and gears, iron-bound trap parts crate.
+
+09-scavenger-room.png  [SCAVENGER / SCAVENGE_AREA]
+
+SCAVENGER ROOM. Occult calling chamber for luring distant creatures. A signature motif of spiral shells and listening horns, deep violet glass and aged brass. Wall with spiral volute buttresses, inset bronze acoustic trumpets and fine violet vibration lines in stone. Floor: dark plum lozenges, brass concentric wave border, inner ear spiral inlaid in amethyst. Furniture: a dominant fantastical calling machine, three curling oversized polished brass ear trumpets pointed in different directions sharing a squat carved plinth with a glowing amethyst resonator, separate standing fork chime, a small purple crystal scrying basin, and a plush round footstool.
+
+10-temple.png  [TEMPLE / TEMPLE_POOL]
+
+TEMPLE. Sacred underground sanctuary for sacrifice and purification. Peacock green glazed stone, pale alabaster and bronze. Wall with tall stepped niche, abstract three-finned idol in relief and twin spouts pouring thin streams into integral trough. Floor: square malachite flags, white fluted pool curb with gilt lip, square recessed pool of clear deep green water with submerged concentric steps. Furniture: an impressive octagonal sacrificial font full of green water raised slightly on stone steps, a separate three-finned abstract faceless idol of ivory with a single gilded halo, low bronze offering altar and hanging incense burner on hooked stand.
+
+11-graveyard.png  [GRAVEYARD / GRAVE_AREA]
+
+GRAVEYARD. Subterranean cemetery and crypt. Cold weathered limestone, lichen, ashen green moss and ivory accents. Wall with sealed pointed burial niches inset under basalt arches, stylized moth carvings, creeping root tendrils and small beeswax candles. Slabs: tamped dark soil and slate fragments, mossy pale stone kerb with tiny white flowers, inset burial cover engraved with a resting moth. Furniture: a small freestanding above-ground stone mausoleum with pitched cap and bronze door, separate tilted carved headstone with winged moth, closed ornate stone sarcophagus, short wrought-iron cemetery railing.
+Spacing is crucial. Leave a visible horizontal band of plain empty grey all the way across the page between rows. Reduce the size of the bottom row props to fit completely BELOW the three slabs, with room to spare. Absolutely no props crossing over any part of the tiles, keep their tips clear of the slabs. All three square slabs must have fully visible corners.
+
+12-barracks.png  [BARRACKS / BARRACK_AREA]
+
+BARRACKS. Muster hall for squads of troops. Wall with bold ochre-yellow forked company standard between bundled spear racks, black iron anchor plates and pale iron bosses. Floor: slate and birch plank strips, chevron brass parade stripe along one edge, raised steel sunburst with crossed spears in brass. Furniture: main heavy hexagonal command table with unlettered relief terrain map and little triangular wooden flags, standalone tall standard on weighted base, rack of matching spears and mustard-yellow kite shields, sturdy plank kit chest with folded uniform on top.
+
+13-hatchery.png  [GARDEN / HATCHERY]
+
+HATCHERY. Underground farm for raising poultry. Rustic warm chestnut boards and egg-yolk straw. Wall has timber-framed chicken roost cubbies filled with straw and ivory eggs, wooden ladder and an amber nesting lamp between basalt piers. Slabs: hard-packed ochre clay sprinkled with straw, timber pen sill with inset drain, nesting pad with circular woven willow mat. Furniture: dominant little raised timber henhouse with steep shingle roof and short slatted ramp, freestanding section of split rail pen gate, trough of cracked grain, wicker basket of large speckled eggs in straw. No animals.
+
+14-lair.png  [LAIR / LAIR_AREA]
+
+LAIR. Warm subterranean sleeping quarters. Wall with sagging plum felt drapery and rope knots, little lantern niches like sleepy closed eyes, deep recessed sleeping nook. Floor: warm wide dark walnut boards, woven plum runner with bone-white selvedge, inset round burgundy rug embroidered with crescent stitches. Furniture: wide low boat-shaped bed of carved dark timber with thick folded plum quilt and fluffy ivory sheepskin, separate round woven nest bed of fur and cushions, cot suspended in leather sling on two curved posts, little nightstand with covered candle. Strongly differentiate the three bed types.
+
+15a-wooden-bridge.png  [BRIDGE / BRIDGE_FRAME]
+
+WOODEN BRIDGE. Bridge over underground waterways. The wall modules are low bridge parapets, timber X braces tied with thick hemp ropes between short basalt anchor piers, soft amber pier lights. Deck slabs: rough damp oak boards held by square iron spikes, planks with a side bolted beam, timber junction with four radial braces and brass pin. Furniture: heavy wooden mooring winch with spool of rope and crank, freestanding trestle support with twin angled timber legs, iron-shod bollard with coiled rope, hooded oil lamp on short wooden post. Isolated construction components only, no water.
+
+15b-stone-bridge.png  [BRIDGE / BRIDGE_FRAME]
+
+STONE BRIDGE. Fireproof causeway above lava. The wall modules are low crenellated thick basalt bridge parapets with narrow cooling vents, thick dark iron straps and orange enamel reflecting lava from below. Deck slabs: heat crazed interlocking basalt voussoirs, ribbed iron expansion joint along one edge, four-way crossing with a star-shaped tempered steel keystone. Furniture: a modular segmental arched stone bridge support with broad wedge blocks and flared feet, an isolated iron-clad cutwater pier, glowing ember beacon in an iron cage, squat riveted end stop. Isolated construction components only, no lava pool.
+
+16-guard-post.png  [GUARD_POST / GUARD_AREA]
+
+GUARD POST. Watch station. Wall has stepped battlements, deep flared arrow slit with iron shutter, dark teal guard pennant with a single white almond shaped eye. Slabs: slate pavers, a raised machicolated edge, a steel watchful eye badge set into a chamfered platform. Furniture: distinctive raised watch platform on low stone base with two steps and one-sided shielded timber breastwork, freestanding large brass alarm bell in a stout oak yoke with pull rope, a crossbow rack, tall metal beacon basket with amber flame.
+
+20-alchemy-lab.png  [ALCHEMY_LAB / ALCHEMY_AREA]
+
+ALCHEMY LAB. Potion brewing lab. Acid yellow green liquids, peacock glass and bright aged copper. Wall with a copper reflux coil on slate, green glass reservoir and recessed bottle shelves between basalt pilasters. Slabs: muted square sage ceramic tiles with dark grout, copper drainage strip with circular perforations, circular inset grate with triangular amber glass inserts. Furniture: huge three-footed hammered copper cauldron with luminous chartreuse brew and rim-mounted ladle above small coals, separate wooden laboratory bench with winding copper still and bulbous alembics, rack of three bright glass potions, large stone pestle and mortar.
+
+21-arena.png  [ARENA / ARENA_AREA]
+
+ARENA. Subterranean gladiatorial pit. Sunbaked terracotta, bright scarlet cloth, dark stone. Wall forms fortress audience gallery with a recessed portcullis under a round arch, two short red victory streamers and carved laurel ends. Floor: textured compact pale fighting sand with scuffs, red painted ring curve at the edge inside a stone kerb, broad central chalk sun design on sand edged with iron studs. Furniture: large individual wedge-shaped bleacher unit of three tiered oak seating rows on heavy stone feet, separate starting gate with pulley, bronze gong in red timber frame, gilded winged victory cup on stone base.
+
+22-beast-den.png  [BEAST_DEN / BEAST_DEN_AREA]
+
+BEAST DEN. Den for monstrous beasts. Rough umber rock, twisted roots, huge ivory tusks and mossy green hides. Wall has heavy timber stout bars and wide bone clamps over rough black basalt, long claw scratches, tufts of dark moss. Slabs: soft packed dirt with pebbles, sunken log edge with rough-hewn stakes, recessed sleeping hollow of moss marked by a huge paw print. Furniture: a massive freestanding barred beast gate framed by paired curved tusks and fitted with a large ring latch, a broad sleeping nest with shaggy fur in a hollow stump, a rough long carved rock drinking trough, low gnawed scratching post wound in rope. No animals.
+
+23-spirit-chamber.png  [SPIRIT_CHAMBER / SPIRIT_CHAMBER_AREA]
+
+SPIRIT CHAMBER. Quiet vault for capturing souls. Pearly cold blue crystal, pale silver and dusk blue stone. Wall with slender fluted piers and rows of slender capped spirit urns in tall keyhole niches, milky spectral wisps behind frosted glass. Slabs: blue-black polished rhombi, fine silver thread border inlaid in slate, inlaid silver concentric moon phases around a pale cold light. Furniture: imposing silver armillary soul lantern with levitating pearl-white wisp held between three tall swept silver vanes on a stone plinth, separate elongated ceremonial stone bier with folded pearl shroud, a tall faceted blue glass soul urn with silver stopper, a cluster of small white candles.
+Spacing is crucial. Leave a visible horizontal band of plain empty grey all the way across the page between rows. Reduce the size of the bottom row props to fit completely BELOW the three slabs, with room to spare. Absolutely no props crossing over any part of the tiles, keep their tips clear of the slabs. All three square slabs must have fully visible corners.
+
+24-tavern.png  [TAVERN / TAVERN_AREA]
+
+TAVERN. Underground bakehouse and drinking hall. Toasty amber lamps, russet oak, green cloth and copper. Wall has a stone arch over a serving hatch with built-in oak keg ends, metal taps and a small wooden mug ledge. Slabs: herringbone oak, copper sill over plank ends, square dark slate inset with brass barley sheaf. Furniture: main squat beehive brick bread oven with copper flue, curved firelit opening and small bread peel, separate laden round oak dining table with mugs, roast and bread, plank bench, barrel keg with brass tap resting on its wooden cradle.
+Spacing is crucial. Leave a visible horizontal band of plain empty grey all the way across the page between rows. Reduce the size of the bottom row props to fit completely BELOW the three slabs, with room to spare. Absolutely no props crossing over any part of the tiles, keep their tips clear of the slabs. All three square slabs must have fully visible corners.
+
+25-casino.png  [CASINO / CASINO_AREA]
+
+CASINO. Decadent fantasy gaming salon. Bottle-green velvet, polished jet black stone, warm gold and ruby. Wall with faceted fan-shaped gold tracery, pleated green velvet under a scalloped arch, twin ruby glass sconces. Slabs: green and black checker marble, gilt border band of alternating ruby and ivory diamonds, central eight-spoke wheel mosaic. Furniture: extravagant gaming table in dark carved hardwood with gold trim, integrated roulette wheel with red and black pockets and green felt with simple geometric marks, a separate miniature dice table with two ivory dice, ornate brass payout chest with coin chute, green upholstered high stool. No letters or numbers.

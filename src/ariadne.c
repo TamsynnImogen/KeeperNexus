@@ -2935,7 +2935,6 @@ static TbBool ariadne_check_forward_for_wallhug_gap(struct Thing *thing, struct 
     // Only x or y is replaced below; start from the given position so the returned z is defined
     struct Coord3d nav_boundry_pos = *pos;
     struct Coord3d potentional_next_pos_3d;
-    struct Coord3d original_mappos;
 
     long nav_radius = thing_nav_sizexy(thing) / 2;
 
@@ -2995,20 +2994,16 @@ static TbBool ariadne_check_forward_for_wallhug_gap(struct Thing *thing, struct 
     potentional_next_pos_3d.y.val = move_coord_with_angle_y(thing->mappos.y.val, arid->move_speed, quadrant);
     potentional_next_pos_3d.z.val = get_floor_height_under_thing_at(thing, &thing->mappos);
 
-    thing->mappos.z.val = potentional_next_pos_3d.z.val;
     TbBool cant_move_to_pos_directly = ariadne_creature_blocked_by_wall_at(thing, &potentional_next_pos_3d);
 
     if (cant_move_to_pos_directly)
     {
-        original_mappos = thing->mappos;
+        const struct Coord3d original_mappos = thing->mappos;
         thing->mappos = nav_boundry_pos;
-
-        thing->mappos.z.val = get_thing_height_at(thing, &thing->mappos);
 
         potentional_next_pos_3d.x.val = move_coord_with_angle_x(thing->mappos.x.val, arid->move_speed, quadrant);
         potentional_next_pos_3d.y.val = move_coord_with_angle_y(thing->mappos.y.val, arid->move_speed, quadrant);
         potentional_next_pos_3d.z.val = get_floor_height_under_thing_at(thing, &thing->mappos);
-        thing->mappos.z.val = potentional_next_pos_3d.z.val;
         cant_move_to_pos_directly = ariadne_creature_blocked_by_wall_at(thing, &potentional_next_pos_3d);
 
         thing->mappos = original_mappos;

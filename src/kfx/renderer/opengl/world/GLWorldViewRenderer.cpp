@@ -153,6 +153,22 @@ bool GLWorldViewRenderer::init_gl_resources()
     glUniform1i(glGetUniformLocation(world_shader_id, "u_lava_layer"), WallTextureLava);
     glUniform2i(glGetUniformLocation(world_shader_id, "u_blood_toxic_layers"), WallTextureBlood, WallTextureToxic);
     glUniform3i(glGetUniformLocation(world_shader_id, "u_room_floor_layers"), WallTextureTreasuryFloor, WallTextureLairFloor, WallTexturePenFloor);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_graveyard_layers"), WallTextureCryptFloor, WallTextureCryptBones);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_temple_layers"), WallTextureSanctuaryFloor, WallTextureSanctuaryProps);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_barracks_layers"), WallTextureGarrisonFloor, WallTextureGarrisonDecor);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_alchemy_layers"), WallTextureAlchemyFloor, WallTextureAlchemyClutter);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_arena_layers"), WallTextureArenaFloor, WallTextureArenaConnector);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_den_layers"), WallTextureBeastDenFloor, WallTextureBeastDenGate);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_spirit_layers"), WallTextureSpiritChamberFloor, WallTextureSpiritChamberConnector);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_tavern_layers"), WallTextureTavernFloor, WallTextureTavernConnector);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_casino_kit_layers"), WallTextureCasino, WallTextureCasino + 1);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_bridge_layers"), WallTextureBridgeWoodMesh, WallTextureBridgeStoneMesh);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_scavenger_layers"), WallTextureArchivesFloorEdge, WallTextureBarracksRack);
+    glUniform1i(glGetUniformLocation(world_shader_id, "u_workshop_gear"), WallTextureFoundryAnvil);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_chamber_layers"), WallTextureTortureFloor, WallTextureTortureConnector);
+    glUniform1i(glGetUniformLocation(world_shader_id, "u_prison_gear"), WallTexturePrisonProps);
+    glUniform1i(glGetUniformLocation(world_shader_id, "u_training_gear"), WallTextureBarracksDummy);
+    glUniform1i(glGetUniformLocation(world_shader_id, "u_library_shelf"), WallTextureArchivesShelf);
     glUniform3i(glGetUniformLocation(world_shader_id, "u_work_room_floors"),
         WallTextureBarracksFloor, WallTextureArchivesFloor, WallTextureFoundryFloor);
     glUniform2i(glGetUniformLocation(world_shader_id, "u_treasury_wall_layers"), WallTextureTreasuryWallA, WallTextureTreasuryWallC);
@@ -162,6 +178,12 @@ bool GLWorldViewRenderer::init_gl_resources()
     glUniform2i(glGetUniformLocation(world_shader_id, "u_treasury_gold_layers"), WallTextureTreasuryGold, WallTextureTreasuryGoldLarge);
     glUniform1i(glGetUniformLocation(world_shader_id, "u_pen_prop_layer"), WallTexturePenProps);
     glUniform1i(glGetUniformLocation(world_shader_id, "u_pen_prop_coverage_layer"), WallTexturePenPropCoverage);
+    m_loc_mist_view = glGetUniformLocation(world_shader_id, "u_mist_view");
+    m_loc_mist = glGetUniformLocation(world_shader_id, "u_mist[0]");
+    m_loc_lamp_count = glGetUniformLocation(world_shader_id, "u_lamp_count");
+    m_loc_lamp_view = glGetUniformLocation(world_shader_id, "u_lamp_view");
+    m_loc_lamp_anchors = glGetUniformLocation(world_shader_id, "u_lamp_anchors[0]");
+    m_loc_kit_time = glGetUniformLocation(world_shader_id, "u_kit_time");
     m_loc_water_time = glGetUniformLocation(world_shader_id, "u_water_time");
     glUniform1i(glGetUniformLocation(world_shader_id, "u_reinforced_top_layer"), WallTextureReinforcedTop);
     glUniform1i(glGetUniformLocation(world_shader_id, "u_heart_core_layer"), WallTextureHeartCore);
@@ -174,6 +196,7 @@ bool GLWorldViewRenderer::init_gl_resources()
     glUniform2i(glGetUniformLocation(world_shader_id, "u_nexus_room_panels"), WallTexturePanelArena, WallTexturePanelTavern);
     glUniform2i(glGetUniformLocation(world_shader_id, "u_nexus_room_floors"), WallTextureArenaFloor, WallTextureTavernFloor);
     glUniform2i(glGetUniformLocation(world_shader_id, "u_foundry_cutouts"), WallTextureFoundryFurnace, WallTextureFoundryFire);
+    glUniform2i(glGetUniformLocation(world_shader_id, "u_corridor_mesh"), WallTextureWallTorch, WallTexturePanelConnector);
     glUniform2i(glGetUniformLocation(world_shader_id, "u_casino_layers"), WallTextureCasino, WallTextureCasinoLast);
     // Full-colour swatches in the order of cmpgn_human_player_options.
     const GLfloat team_colours[COLOURS_COUNT][3] = {
@@ -189,7 +212,10 @@ bool GLWorldViewRenderer::init_gl_resources()
     };
     glUniform3fv(glGetUniformLocation(world_shader_id, "u_team_colours[0]"), COLOURS_COUNT, team_colours[0]);
     m_loc_wall_albedo_available = glGetUniformLocation(world_shader_id, "u_wall_albedo_available");
-    m_loc_model_albedo_available = glGetUniformLocation(world_shader_id, "u_model_albedo_available");
+    glUniform1i(glGetUniformLocation(world_shader_id, "u_model_hd"), 7);
+    glUniform1i(glGetUniformLocation(world_shader_id, "u_model_hd_base"), WALL_TEXTURE_MODEL_HD_BASE);
+    m_models[1].available = glGetUniformLocation(world_shader_id, "u_model_hd_available");
+    m_models[0].available = glGetUniformLocation(world_shader_id, "u_model_albedo_available");
     m_loc_wall_colour_matrix = glGetUniformLocation(world_shader_id, "u_wall_colour_matrix");
     m_loc_wall_colour_offset = glGetUniformLocation(world_shader_id, "u_wall_colour_offset");
    
@@ -252,6 +278,27 @@ bool GLWorldViewRenderer::init_gl_resources()
         WARNLOG("GLWorldViewRenderer: lens shaders unavailable -- possession lens distortion disabled");
     }
 
+#ifdef KFX_BEVY_RENDER
+    static_assert(DrawCmd::CMD_TILES == 0 && DrawCmd::CMD_IR_KEEPER_SPRITES == 1
+        && DrawCmd::CMD_CLEAR_KSPR_ATLAS == 2 && DrawCmd::CMD_UPDATE_ANIMATED_TILES == 3);
+    static_assert(sizeof(DrawCmd) == 5 * sizeof(int32_t));
+    static_assert(offsetof(DrawCmd, vert_start) == sizeof(int32_t));
+    static_assert(offsetof(DrawCmd, vert_count) == 2 * sizeof(int32_t));
+    static_assert(sizeof(WorldVertex) == 18 * sizeof(float));
+    m_rust_world = kfx_world_new(sizeof(KfxTriangle), sizeof(DrawCmd), sizeof(WorldVertex));
+    if (!m_rust_world)
+    {
+        GLERR("Rust world ABI mismatch");
+        free_gl_resources();
+        return false;
+    }
+    m_rust_frames = m_rust_vertices = 0;
+#ifdef KFX_VERIFY_WORLD
+    GLLOG("Rust Bevy world pass enabled with C++ vertex comparison");
+#else
+    GLLOG("Rust Bevy world pass enabled");
+#endif
+#endif
     m_initialized = true;
     SYNCLOG("GLWorldViewRenderer: initialised (VBO %d verts x %u bytes)",
             k_initial_verts, (unsigned)sizeof(WorldVertex));
@@ -298,6 +345,15 @@ void GLWorldViewRenderer::RefreshFadeTableAndSettings()
 
 void GLWorldViewRenderer::free_gl_resources()
 {
+#ifdef KFX_BEVY_RENDER
+    if (m_rust_world)
+    {
+        GLLOG("Rust Bevy world pass submitted %llu frames, %llu vertices",
+            (unsigned long long)m_rust_frames, (unsigned long long)m_rust_vertices);
+        kfx_world_free(m_rust_world);
+        m_rust_world = nullptr;
+    }
+#endif
     free_keeper_sprite_resources();
     free_shadow_resources();
     free_lens_resources();
@@ -310,11 +366,14 @@ void GLWorldViewRenderer::free_gl_resources()
     m_nexus_room_albedo_available = false;
     m_nexus_room_surface_albedo_available = false;
     m_casino_albedo_available = false;
-    if (m_resource_mapper && m_model_albedo != kInvalidGpuResource)
-        m_resource_mapper->RequestRelease(m_model_albedo);
-    m_model_albedo = m_rt_model_albedo = kInvalidGpuResource;
-    m_model_albedo_checked = m_model_albedo_mipmapped = false;
-    m_model_textures.clear();
+    m_casino_kit_albedo_available = false;
+    for (auto& atlas : m_models)
+    {
+        if (m_resource_mapper && atlas.handle != kInvalidGpuResource)
+            m_resource_mapper->RequestRelease(atlas.handle);
+        atlas = {};
+    }
+    m_model_albedo_checked = false;
     if (m_resource_mapper && m_lair_albedo != kInvalidGpuResource)
         m_resource_mapper->RequestRelease(m_lair_albedo);
     m_lair_albedo = m_rt_lair_albedo = kInvalidGpuResource;
@@ -361,6 +420,8 @@ static MaterialSurface load_ktx2_material(const std::filesystem::path& png_path,
         return SDL_Swap64LE(value);
     };
     constexpr uint32_t rgba8_unorm = 37;
+    if (!array_texture && word(20) == 1024 && word(24) == 1024)
+        size = 1024;
     const uint32_t array_layers = word(32);
     const uint32_t layers = std::max(array_layers, 1u);
     const uint64_t bytes = static_cast<uint64_t>(size) * size * 4 * layers;
@@ -448,11 +509,97 @@ void GLWorldViewRenderer::load_wall_albedo()
         if (nexus_room_materials)
             nexus_room_surfaces = load_materials("nexus-room-surfaces.png", nexus_surface_layers);
     }
+    MaterialSurface corridor(nullptr, SDL_DestroySurface);
+    constexpr int corridor_layers = 7 * 3;
+    if (LbFileExists(prepare_file_path(FGrp_FxData, "corridor-v2.flag")))
+        corridor = load_materials("corridor-pbr.png", corridor_layers);
+    MaterialSurface heart(nullptr, SDL_DestroySurface);
+    constexpr int heart_layers = 3;
+    if (corridor && LbFileExists(prepare_file_path(FGrp_FxData, "heart-v1.flag")))
+        heart = load_materials("heart-pbr.png", heart_layers);
+    // Append room-local PBR triplets without changing legacy material IDs.
+    constexpr int portal_layers = 3, treasury_layers = 6, hatchery_layers = 6, lair_layers = 9;
+    constexpr int portal_first = WallTextureCasinoLast + corridor_layers + heart_layers + 1;
+    constexpr int treasury_first = portal_first + portal_layers;
+    constexpr int hatchery_first = treasury_first + treasury_layers;
+    constexpr int lair_first = hatchery_first + hatchery_layers;
+    constexpr int library_first = lair_first + lair_layers, library_layers = 12;
+    constexpr int training_first = library_first + library_layers, training_layers = 12;
+    constexpr int prison_first = training_first + training_layers, prison_layers = 12;
+    constexpr int chamber_first = prison_first + prison_layers, chamber_layers = 12;
+    constexpr int workshop_first = chamber_first + chamber_layers, workshop_layers = 12;
+    constexpr int scavenger_first = workshop_first + workshop_layers, scavenger_layers = 12;
+    constexpr int temple_first = scavenger_first + scavenger_layers, temple_layers = 12;
+    constexpr int graveyard_first = temple_first + temple_layers, graveyard_layers = 12;
+    constexpr int barracks_first = graveyard_first + graveyard_layers, barracks_layers = 12;
+    constexpr int bridges_first = barracks_first + barracks_layers, bridges_layers = 21;
+    constexpr int guardpost_first = bridges_first + bridges_layers, guardpost_layers = 12;
+    constexpr int alchemy_first = guardpost_first + guardpost_layers, alchemy_layers = 12;
+    constexpr int arena_first = alchemy_first + alchemy_layers, arena_layers = 15;
+    constexpr int den_first = arena_first + arena_layers, den_layers = 12;
+    MaterialSurface den(nullptr, SDL_DestroySurface);
+    constexpr int spirit_first = den_first + den_layers, spirit_layers = 12;
+    MaterialSurface spirit(nullptr, SDL_DestroySurface);
+    constexpr int tavern_first = spirit_first + spirit_layers, tavern_layers = 12;
+    MaterialSurface tavern(nullptr, SDL_DestroySurface);
+    constexpr int casino_first = tavern_first + tavern_layers, casino_layers = 12;
+    MaterialSurface casino(nullptr, SDL_DestroySurface);
+    MaterialSurface barracks(nullptr, SDL_DestroySurface);
+    MaterialSurface bridges(nullptr, SDL_DestroySurface);
+    MaterialSurface guardpost(nullptr, SDL_DestroySurface);
+    MaterialSurface alchemy(nullptr, SDL_DestroySurface);
+    MaterialSurface arena(nullptr, SDL_DestroySurface);
+    MaterialSurface graveyard(nullptr, SDL_DestroySurface);
+    MaterialSurface temple(nullptr, SDL_DestroySurface);
+    MaterialSurface scavenger(nullptr, SDL_DestroySurface);
+    MaterialSurface workshop(nullptr, SDL_DestroySurface);
+    MaterialSurface chamber(nullptr, SDL_DestroySurface);
+    MaterialSurface prison(nullptr, SDL_DestroySurface);
+    MaterialSurface training(nullptr, SDL_DestroySurface);
+    MaterialSurface library(nullptr, SDL_DestroySurface);
+    MaterialSurface lair(nullptr, SDL_DestroySurface);
+    MaterialSurface hatchery(nullptr, SDL_DestroySurface);
+    MaterialSurface portal(nullptr, SDL_DestroySurface), treasury(nullptr, SDL_DestroySurface);
+    if (heart)
+    {
+        portal = load_materials("portal-pbr.png", portal_layers);
+        treasury = load_materials("treasury-pbr.png", treasury_layers);
+        hatchery = load_materials("hatchery-pbr.png", hatchery_layers);
+        lair = load_materials("lair-pbr.png", lair_layers);
+        graveyard = load_materials("graveyard-pbr.png", graveyard_layers);
+        // The shader addresses the Barracks after the Graveyard layers.
+        if (graveyard)
+            barracks = load_materials("barracks-pbr.png", barracks_layers);
+        if (barracks)
+            bridges = load_materials("bridges-pbr.png", bridges_layers);
+        if (bridges)
+            guardpost = load_materials("guardpost-pbr.png", guardpost_layers);
+        if (guardpost)
+            alchemy = load_materials("alchemy-pbr.png", alchemy_layers);
+        if (alchemy)
+            arena = load_materials("arena-pbr.png", arena_layers);
+        if (arena)
+            den = load_materials("den-pbr.png", den_layers);
+        if (den)
+            spirit = load_materials("spirit-pbr.png", spirit_layers);
+        if (spirit)
+            tavern = load_materials("tavern-pbr.png", tavern_layers);
+        if (tavern)
+            casino = load_materials("casino-pbr.png", casino_layers);
+        temple = load_materials("temple-pbr.png", temple_layers);
+        scavenger = load_materials("scavenger-pbr.png", scavenger_layers);
+        workshop = load_materials("workshop-pbr.png", workshop_layers);
+        chamber = load_materials("torture-pbr.png", chamber_layers);
+        prison = load_materials("prison-pbr.png", prison_layers);
+        training = load_materials("training-pbr.png", training_layers);
+        library = load_materials("library-pbr.png", library_layers);
+    }
     m_wall_albedo_layers = layers;
     m_bridge_albedo_available = bridge_materials != nullptr;
     m_nexus_room_albedo_available = nexus_room_materials != nullptr;
     m_nexus_room_surface_albedo_available = nexus_room_surfaces != nullptr;
     m_casino_albedo_available = casino_material != nullptr;
+    m_casino_kit_albedo_available = casino != nullptr;
 
     GpuTextureDesc desc;
     desc.width = size;
@@ -461,6 +608,50 @@ void GLWorldViewRenderer::load_wall_albedo()
         : m_nexus_room_surface_albedo_available ? WallTextureTavernOven
         : m_nexus_room_albedo_available ? WallTextureCauldronRepeat
         : m_bridge_albedo_available ? WallTextureBridgeStoneMesh : layers;
+    if (corridor)
+        desc.array_layers = WallTextureCasinoLast + corridor_layers + (heart ? heart_layers : 0);
+    if (portal)
+        desc.array_layers = portal_first - 1 + portal_layers;
+    if (treasury)
+        desc.array_layers = treasury_first - 1 + treasury_layers;
+    if (hatchery)
+        desc.array_layers = hatchery_first - 1 + hatchery_layers;
+    if (lair)
+        desc.array_layers = lair_first - 1 + lair_layers;
+    if (library)
+        desc.array_layers = library_first - 1 + library_layers;
+    if (training)
+        desc.array_layers = training_first - 1 + training_layers;
+    if (prison)
+        desc.array_layers = prison_first - 1 + prison_layers;
+    if (chamber)
+        desc.array_layers = chamber_first - 1 + chamber_layers;
+    if (workshop)
+        desc.array_layers = workshop_first - 1 + workshop_layers;
+    if (scavenger)
+        desc.array_layers = scavenger_first - 1 + scavenger_layers;
+    if (temple)
+        desc.array_layers = temple_first - 1 + temple_layers;
+    if (graveyard)
+        desc.array_layers = graveyard_first - 1 + graveyard_layers;
+    if (barracks)
+        desc.array_layers = barracks_first - 1 + barracks_layers;
+    if (bridges)
+        desc.array_layers = bridges_first - 1 + bridges_layers;
+    if (guardpost)
+        desc.array_layers = guardpost_first - 1 + guardpost_layers;
+    if (alchemy)
+        desc.array_layers = alchemy_first - 1 + alchemy_layers;
+    if (arena)
+        desc.array_layers = arena_first - 1 + arena_layers;
+    if (den)
+        desc.array_layers = den_first - 1 + den_layers;
+    if (spirit)
+        desc.array_layers = spirit_first - 1 + spirit_layers;
+    if (tavern)
+        desc.array_layers = tavern_first - 1 + tavern_layers;
+    if (casino)
+        desc.array_layers = casino_first - 1 + casino_layers;
     desc.format = GpuTextureFormat::RGBA8;
     desc.min_filter = desc.mag_filter = GpuTextureFilter::Linear;
     desc.wrap = GpuTextureWrap::Repeat;
@@ -487,6 +678,121 @@ void GLWorldViewRenderer::load_wall_albedo()
         copy_layers(*nexus_room_surfaces, WallTextureArenaFloorMesh);
     if (casino_material)
         copy_layers(*casino_material, WallTextureCasino);
+    if (corridor)
+    {
+        copy_layers(*corridor, WallTextureCasinoLast + 1);
+        SYNCLOG("Loaded seven corridor PBR material sets");
+        if (heart)
+        {
+            copy_layers(*heart, WallTextureCasinoLast + corridor_layers + 1);
+            SYNCLOG("Loaded Dungeon Heart PBR material set");
+        }
+    }
+    if (portal)
+    {
+        copy_layers(*portal, portal_first);
+        SYNCLOG("Loaded Portal PBR material set");
+    }
+    if (treasury)
+    {
+        copy_layers(*treasury, treasury_first);
+        SYNCLOG("Loaded Treasury paving and fittings PBR material sets");
+    }
+    if (hatchery)
+    {
+        copy_layers(*hatchery, hatchery_first);
+        SYNCLOG("Loaded Hatchery litter and timber PBR material sets");
+    }
+    if (lair)
+    {
+        copy_layers(*lair, lair_first);
+        SYNCLOG("Loaded Lair walnut, quilted wool and alcove PBR material sets");
+    }
+    if (graveyard)
+    {
+        copy_layers(*graveyard, graveyard_first);
+        SYNCLOG("Loaded Graveyard loam, plots, ledgers and masonry PBR sets");
+    }
+    if (barracks)
+    {
+        copy_layers(*barracks, barracks_first);
+        SYNCLOG("Loaded Barracks slate, parade boards, muster star and armoury PBR sets");
+    }
+    if (bridges)
+    {
+        copy_layers(*bridges, bridges_first);
+        SYNCLOG("Loaded oak deck, basalt causeway and bridge fittings PBR sets");
+    }
+    if (guardpost)
+    {
+        copy_layers(*guardpost, guardpost_first);
+        SYNCLOG("Loaded Guard Post pavers, rampart edge, watchful eye and watch atlas PBR sets");
+    }
+    if (alchemy)
+    {
+        copy_layers(*alchemy, alchemy_first);
+        SYNCLOG("Loaded Alchemy Lab sage tiles, copper drain, amber grate and glassworks PBR sets");
+    }
+    if (arena)
+    {
+        copy_layers(*arena, arena_first);
+        SYNCLOG("Loaded Arena sand, kerb, chalk sun, pit masonry and colosseum PBR sets");
+    }
+    if (den)
+    {
+        copy_layers(*den, den_first);
+        SYNCLOG("Loaded Beast Den dirt, log edge, moss hollow and den atlas PBR sets");
+    }
+    if (spirit)
+    {
+        copy_layers(*spirit, spirit_first);
+        SYNCLOG("Loaded Spirit Chamber rhombi, silver border, moon disc and spirit atlas PBR sets");
+    }
+    if (tavern)
+    {
+        copy_layers(*tavern, tavern_first);
+        SYNCLOG("Loaded Tavern herringbone oak, copper sill, barley inset and tavern atlas PBR sets");
+    }
+    if (casino)
+    {
+        copy_layers(*casino, casino_first);
+        SYNCLOG("Loaded Casino checker marble, gilt diamond border, wheel mosaic and casino atlas PBR sets");
+    }
+    if (temple)
+    {
+        copy_layers(*temple, temple_first);
+        SYNCLOG("Loaded Temple malachite, marble, pool and sanctuary PBR sets");
+    }
+    if (scavenger)
+    {
+        copy_layers(*scavenger, scavenger_first);
+        SYNCLOG("Loaded Scavenger Room porphyry, inlay, spiral and fittings PBR sets");
+    }
+    if (workshop)
+    {
+        copy_layers(*workshop, workshop_first);
+        SYNCLOG("Loaded Workshop flagstone, vent, rail and smithy PBR sets");
+    }
+    if (chamber)
+    {
+        copy_layers(*chamber, chamber_first);
+        SYNCLOG("Loaded Torture Chamber brick, bronze inlay, lattice and fittings PBR sets");
+    }
+    if (prison)
+    {
+        copy_layers(*prison, prison_first);
+        SYNCLOG("Loaded Prison slate, sump, drainage channel and ironwork PBR sets");
+    }
+    if (training)
+    {
+        copy_layers(*training, training_first);
+        SYNCLOG("Loaded Training Room end grain, chalk, rail and equipment PBR sets");
+    }
+    if (library)
+    {
+        copy_layers(*library, library_first);
+        SYNCLOG("Loaded Library slate, windrose, braid and bindings PBR material sets");
+    }
     m_wall_albedo = m_resource_mapper->RequestCreateTexture(std::move(desc));
 }
 
@@ -502,8 +808,10 @@ bool GLWorldViewRenderer::HasTerrainMaterial(unsigned int layer)
         return m_nexus_room_albedo_available && m_wall_albedo != kInvalidGpuResource;
     if (layer >= WallTextureArenaFloorMesh && layer <= WallTextureTavernOven)
         return m_nexus_room_surface_albedo_available && m_wall_albedo != kInvalidGpuResource;
+    // The Nexus Casino kit addresses its own sets through the first two Casino layers.
     if (layer >= WallTextureCasino && layer <= WallTextureCasinoLast)
-        return m_casino_albedo_available && m_wall_albedo != kInvalidGpuResource;
+        return (m_casino_albedo_available || (m_casino_kit_albedo_available && layer <= WallTextureCasino + 1))
+            && m_wall_albedo != kInvalidGpuResource;
     return layer > WallTextureNone && layer <= static_cast<unsigned int>(m_wall_albedo_layers)
         && m_wall_albedo != kInvalidGpuResource;
 }
@@ -540,7 +848,7 @@ void GLWorldViewRenderer::load_model_albedo()
 {
     ASSERT_GAME_THREAD();
     m_model_albedo_checked = true;
-    constexpr int size = 512;
+    if (!m_resource_mapper) return;
     std::vector<std::filesystem::path> files;
     const auto collect = [&files](const std::filesystem::path& folder) {
         std::error_code error;
@@ -572,18 +880,19 @@ void GLWorldViewRenderer::load_model_albedo()
         const std::string directory = std::string(MODS_DIR_NAME "/") + mod->name;
         collect(get_mod_file_path(directory.c_str(), FGrp_FxData, "models"));
     }
-    if (files.size() > static_cast<size_t>(m_model_layer_limit))
-        files.resize(m_model_layer_limit);
-    std::vector<uint8_t> pixels;
-    std::vector<std::string> names;
-    constexpr size_t row_bytes = size * 4;
-    pixels.reserve(std::max<size_t>(files.size(), 2) * row_bytes * size);
-    names.reserve(files.size());
+    std::array<std::vector<uint8_t>, 2> pixels;
     for (const auto& file : files)
     {
-        auto rgba = load_ktx2_material(file, size, 1, false);
+        auto rgba = load_ktx2_material(file, 512, 1, false);
         if (!rgba)
             rgba = load_png_material(file);
+        const int hd = rgba && rgba->w == 1024 && rgba->h == 1024;
+        const int size = hd ? 1024 : 512;
+        const size_t limit = std::min(m_model_layer_limit, hd ? WALL_TEXTURE_LAIR_BASE - WALL_TEXTURE_MODEL_HD_BASE
+                                                             : WALL_TEXTURE_MODEL_HD_BASE - WALL_TEXTURE_MODEL_BASE);
+        auto& names = m_models[hd].names;
+        if (names.size() >= limit)
+            continue;
         if (rgba && (rgba->w != size || rgba->h != size))
             rgba.reset(SDL_ScaleSurface(rgba.get(), size, size, SDL_SCALEMODE_LINEAR));
         if (!rgba)
@@ -591,36 +900,36 @@ void GLWorldViewRenderer::load_model_albedo()
             GLWARN("Could not load creature model texture %s", file.string().c_str());
             continue;
         }
-        const size_t offset = pixels.size();
-        pixels.resize(offset + row_bytes * size);
+        const size_t row_bytes = size * 4;
+        auto& buffer = pixels[hd];
+        const size_t offset = buffer.size();
+        buffer.resize(offset + row_bytes * size);
         const auto* src = static_cast<const uint8_t*>(rgba->pixels);
-        if (rgba->pitch == row_bytes)
-            memcpy(pixels.data() + offset, src, row_bytes * size);
-        else
-            for (int y = 0; y < size; y++)
-                memcpy(pixels.data() + offset + y * row_bytes, src + y * rgba->pitch, row_bytes);
+        for (int y = 0; y < size; y++)
+            memcpy(buffer.data() + offset + y * row_bytes, src + y * rgba->pitch, row_bytes);
         names.push_back(file.filename().string());
     }
-    if (names.empty() || !m_resource_mapper)
-        return;
-    // The resource mapper makes a plain 2D texture from a single layer; the
-    // shader samples an array, so always provide at least two layers.
-    const size_t layers = std::max<size_t>(names.size(), 2);
-    pixels.resize(layers * row_bytes * size);
-    if (names.size() == 1)
-        memcpy(pixels.data() + row_bytes * size, pixels.data(), row_bytes * size);
-    GpuTextureDesc desc;
-    desc.width = size;
-    desc.height = size;
-    desc.array_layers = static_cast<int>(layers);
-    desc.format = GpuTextureFormat::RGBA8;
-    desc.min_filter = desc.mag_filter = GpuTextureFilter::Linear;
-    desc.wrap = GpuTextureWrap::Repeat;
-    desc.debug_name = "model_albedo";
-    desc.initial_pixels = std::move(pixels);
-    m_model_albedo = m_resource_mapper->RequestCreateTexture(std::move(desc));
-    if (m_model_albedo != kInvalidGpuResource)
-        m_model_textures = std::move(names);
+    for (size_t i = 0; i < m_models.size(); ++i)
+    {
+        auto& atlas = m_models[i];
+        if (atlas.names.empty())
+            continue;
+        // The mapper creates a plain 2D texture for a single layer.
+        const int size = i ? 1024 : 512;
+        const size_t layers = std::max<size_t>(atlas.names.size(), 2);
+        pixels[i].resize(layers * size * size * 4);
+        GpuTextureDesc desc;
+        desc.width = desc.height = size;
+        desc.array_layers = static_cast<int>(layers);
+        desc.format = GpuTextureFormat::RGBA8;
+        desc.min_filter = desc.mag_filter = GpuTextureFilter::Linear;
+        desc.wrap = GpuTextureWrap::Repeat;
+        desc.debug_name = i ? "model_hd" : "model_albedo";
+        desc.initial_pixels = std::move(pixels[i]);
+        atlas.handle = m_resource_mapper->RequestCreateTexture(std::move(desc));
+        if (atlas.handle == kInvalidGpuResource)
+            atlas.names.clear();
+    }
 }
 
 int GLWorldViewRenderer::ModelMaterialLayer(const char* texture)
@@ -629,9 +938,13 @@ int GLWorldViewRenderer::ModelMaterialLayer(const char* texture)
         return 0;
     if (!m_model_albedo_checked)
         load_model_albedo();
-    for (size_t i = 0; i < m_model_textures.size(); ++i)
-        if (m_model_textures[i] == texture)
-            return static_cast<int>(i) + 1;
+    for (size_t i = 0; i < m_models.size(); ++i)
+    {
+        const auto& names = m_models[i].names;
+        const auto it = std::find(names.begin(), names.end(), texture);
+        if (it != names.end())
+            return (i ? WALL_TEXTURE_MODEL_HD_BASE - WALL_TEXTURE_MODEL_BASE : 0) + static_cast<int>(it - names.begin()) + 1;
+    }
     return 0;
 }
 
@@ -1781,13 +2094,6 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
 
     if (!m_world_write_cmds)
         return false;
-    std::vector<WorldVertex>& verts_vec = m_world_write_cmds->tile_verts;
-    verts_vec.resize((size_t)(m_vert_count + 3));
-
-    // Derive NDC depth from the painter's-algorithm bucket index:
-    //   high bi (far away) -> z near +1.0; low bi (close) -> z near -1.0.
-    const float z_ndc = 2.0f * (float)m_current_bucket / (float)(BUCKETS_COUNT - 1) - 1.0f;
-    const float layer = (float)variation;   // set index; the shader maps it to a layer
     if (variation >= 0 && variation < TEXTURE_VARIATIONS_COUNT)
         m_world_write_cmds->used_sets |= 1u << variation;
 
@@ -1832,15 +2138,22 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
             || (wall_layer >= WallTexturePrisonProps && wall_layer <= WallTextureAlchemyCauldron)
             || (wall_layer >= WallTexturePanelArena && wall_layer <= WallTexturePanelTavern)
             || (wall_layer >= WallTextureArenaConnector && wall_layer <= WallTextureTavernOven)
-            || (wall_layer >= WallTextureCasino && wall_layer <= WallTextureCasinoLast)
+            || (wall_layer >= WallTextureCasino && wall_layer <= WallTextureCasinoLast
+                // The Nexus Casino floor spans the slab like the other room floors.
+                && !(wall_layer == WallTextureCasino && (wall_texture->team_colour & 128)))
             || wall_layer == WallTextureBridgeWoodMesh || wall_layer == WallTextureBridgeStoneMesh
             || wall_layer == WallTextureObsidianCap || wall_layer == WallTextureObsidianWall;
-        repeat_u = wall_layer == WallTextureGatewayFloor || wall_layer == WallTextureObsidianWall
+        // The supplied gateway uses two horizontal repeats. The Nexus
+        // portal encodes the whole threshold in the first UV range.
+        repeat_u = (wall_layer == WallTextureGatewayFloor && (wall_texture->team_colour & 16) == 0)
+            || wall_layer == WallTextureObsidianWall
             || (wall_layer >= WallTexturePanelStandard && wall_layer <= WallTexturePanelFoundry
                 && wall_layer != WallTexturePanelConnector)
             || (wall_layer >= WallTexturePanelPrison && wall_layer <= WallTexturePanelAlchemy)
             || (wall_layer >= WallTexturePanelArena && wall_layer <= WallTexturePanelTavern)
-            || (wall_layer >= WallTextureTavernTable && wall_layer <= WallTextureTavernOven);
+            || (wall_layer >= WallTextureTavernTable && wall_layer <= WallTextureTavernOven
+                // The Beast Den kit addresses its own atlas through the gate layer.
+                && !(wall_layer == WallTextureBeastDenGate && (wall_texture->team_colour & 128)));
         u_period = wall_layer == WallTextureWater || wall_layer == WallTextureLava || wall_layer == WallTextureBlood
             || wall_layer == WallTextureToxic ? WATER_TEXTURE_PERIOD : STL_PER_SLB;
         v_period = is_side ? WALL_TEXTURE_HEIGHT_BANDS : u_period;
@@ -1862,12 +2175,45 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
         }
     }
 
-    WorldVertex* const verts = verts_vec.data();
     const struct PolyPoint* pts[3] = { p0, p1, p2 };
     const int32_t cam_z[3]   = { cam_z0, cam_z1, cam_z2 };
     const int32_t world_x[3] = { wx0, wx1, wx2 };
     const int32_t world_y[3] = { wy0, wy1, wy2 };
     const int32_t world_z[3] = { wz0, wz1, wz2 };
+#ifdef KFX_BEVY_RENDER
+    // Resolve asset-dependent rules here. Only copied values enter the frame.
+    auto& triangle = m_world_write_cmds->triangles.emplace_back();
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto& p = *pts[i];
+        triangle.corners[i] = { p.X, p.Y, p.U, p.V, p.S, cam_z[i],
+            {world_x[i], world_y[i], world_z[i]},
+            prop_depth ? int32_t(prop_depth[i]) : int32_t(m_current_bucket) * 16 };
+    }
+    triangle.width = m_screen_w;
+    triangle.height = m_screen_h;
+    triangle.last_bucket = BUCKETS_COUNT - 1;
+    triangle.variation = variation;
+    triangle.tile = tile_local;
+    triangle.layer = wall_layer;
+    triangle.attributes = wall_attributes;
+    triangle.uv = plain_uv ? (repeat_u ? KfxUvMode::RepeatU : KfxUvMode::Plain)
+        : !has_wall_texture ? KfxUvMode::Indexed
+        : wall_layer == WallTextureRockSide ? KfxUvMode::Rock : KfxUvMode::Surface;
+    triangle.column = has_wall_texture && !plain_uv ? wall_texture->column : 0;
+    triangle.row = has_wall_texture && !plain_uv ? wall_texture->row : 0;
+    triangle.period_u = u_period;
+    triangle.period_v = v_period;
+#endif
+#if !defined(KFX_BEVY_RENDER) || defined(KFX_VERIFY_WORLD)
+    std::vector<WorldVertex>& verts_vec = m_world_write_cmds->tile_verts;
+    verts_vec.resize((size_t)(m_vert_count + 3));
+
+    // Derive NDC depth from the painter's-algorithm bucket index:
+    //   high bi (far away) -> z near +1.0; low bi (close) -> z near -1.0.
+    const float z_ndc = 2.0f * (float)m_current_bucket / (float)(BUCKETS_COUNT - 1) - 1.0f;
+    const float layer = (float)variation;   // set index; the shader maps it to a layer
+    WorldVertex* const verts = verts_vec.data();
     for (int i = 0; i < 3; i++)
     {
         WorldVertex* wv = &verts[m_vert_count + i];
@@ -1912,6 +2258,7 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
             }
         }
     }
+#endif
     m_vert_count += 3;
     return true;
 }
@@ -2697,6 +3044,11 @@ void GLWorldViewRenderer::FlipBuffers()
     m_rt_kspr_ir.swap(m_kspr_ir);
     m_rt_cursor_kspr_ir.swap(m_cursor_kspr_ir);
     m_rt_shadow_cmds.swap(m_shadow_cmds);
+    m_rt_portal_mist.swap(m_portal_mist);
+    m_portal_mist.clear();
+    m_rt_kit_time = m_kit_time;
+    m_rt_corridor_lights.swap(m_corridor_lights);
+    m_corridor_lights.clear();
     m_draw_cmds.clear();
     m_kspr_ir.clear();
     m_cursor_kspr_ir.clear();
@@ -2708,7 +3060,8 @@ void GLWorldViewRenderer::FlipBuffers()
     m_rt_vp_x      = m_vp_x;
     m_rt_vp_y      = m_vp_y;
     m_rt_wall_albedo = m_wall_albedo;
-    m_rt_model_albedo = m_model_albedo;
+    for (auto& atlas : m_models)
+        atlas.rt_handle = atlas.handle;
     m_rt_lair_albedo = m_lair_albedo;
 
     uint8_t palette[768] = {};
@@ -2802,24 +3155,42 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
     const GLTexture* const lightmap_tex = m_resource_mapper->ResolveTexture(m_lightmap_tex_handle);
     if (!world_geom || !world_shader_id || !lightmap_tex) return;
 
-    glBindBuffer(GL_ARRAY_BUFFER, world_geom->vbo);
-    // Re-specify the storage each frame so it always fits the frame's vertices.
-    glBufferData(GL_ARRAY_BUFFER,
-                 (GLsizeiptr)(cmds.tile_verts.size() * sizeof(WorldVertex)),
-                 cmds.tile_verts.data(), GL_STREAM_DRAW);
-
     glViewport(vp_x, vp_y_gl, screen_w, screen_h);
     glUseProgram(world_shader_id);
     glBindVertexArray(world_geom->vao);
 
+    glUniform1i(m_loc_lamp_count, int(m_rt_corridor_lights.size() / 12));
+    if (!m_rt_corridor_lights.empty())
+    {
+        glUniform3f(m_loc_lamp_view, vp_x, vp_y_gl + screen_h, (BUCKETS_COUNT - 1) * BUCKETS_STEP);
+        glUniform4fv(m_loc_lamp_anchors, int(m_rt_corridor_lights.size() / 4), m_rt_corridor_lights.data());
+    }
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
 
     const GLTexture* wall_albedo = m_rt_wall_albedo != kInvalidGpuResource
         ? m_resource_mapper->ResolveTexture(m_rt_wall_albedo) : nullptr;
-    const GLTexture* model_albedo = m_rt_model_albedo != kInvalidGpuResource
-        ? m_resource_mapper->ResolveTexture(m_rt_model_albedo) : nullptr;
+    bool model_albedo = false;
+    for (size_t i = 0; i < m_models.size(); ++i)
+    {
+        auto& atlas = m_models[i];
+        const auto* texture = atlas.rt_handle != kInvalidGpuResource
+            ? m_resource_mapper->ResolveTexture(atlas.rt_handle) : nullptr;
+        glUniform1i(atlas.available, texture != nullptr);
+        if (!texture)
+            continue;
+        model_albedo = true;
+        glActiveTexture(i ? GL_TEXTURE7 : GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, texture->id);
+        if (!atlas.mipmapped)
+        {
+            glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            atlas.mipmapped = true;
+            GLLOG("Loaded %d creature model textures at %dpx", texture->array_layers, i ? 1024 : 512);
+        }
+    }
     const GLTexture* lair_albedo = m_rt_lair_albedo != kInvalidGpuResource
         ? m_resource_mapper->ResolveTexture(m_rt_lair_albedo) : nullptr;
     const bool has_models = (model_albedo || lair_albedo) && cmds.has_model_meshes;
@@ -2838,25 +3209,13 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
             m_wall_albedo_mipmapped = true;
             GLLOG("Loaded full-color terrain surface textures");
         }
+        glUniform1f(m_loc_kit_time, m_rt_kit_time);
         glUniform1f(m_loc_water_time, static_cast<float>(SDL_GetTicks() * 0.001));
         glUniformMatrix3fv(m_loc_wall_colour_matrix, 1, GL_TRUE, &m_rt_palette_xform.m[0][0]);
         const auto& offset = m_rt_palette_xform.offset;
         glUniform3f(m_loc_wall_colour_offset, offset[0] / 63.f, offset[1] / 63.f, offset[2] / 63.f);
     }
 
-    glUniform1i(m_loc_model_albedo_available, model_albedo != nullptr);
-    if (model_albedo)
-    {
-        glActiveTexture(GL_TEXTURE5);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, model_albedo->id);
-        if (!m_model_albedo_mipmapped)
-        {
-            glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-            m_model_albedo_mipmapped = true;
-            GLLOG("Loaded creature model textures");
-        }
-    }
     glUniform1i(m_loc_lair_albedo_available, lair_albedo != nullptr);
     if (lair_albedo)
     {
@@ -2898,11 +3257,15 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, ResolvePaletteTexId());
 
-    // Opaque geometry only (tiles, flat-colour polys) -- no shadow/sprite
-    // passes in this slice.
-    for (const auto& cmd : m_rt_draw_cmds)
-    {
-        if (cmd.type == DrawCmd::CMD_TILES)
+    // Both queues use exactly the same OpenGL resource bindings. The
+    // callback is synchronous so no context or GL handles enter the ECS.
+    auto submit = [&](KfxRenderOp op, const WorldVertex* data, int32_t first, int32_t count) {
+        if (op == KfxRenderOp::UploadVertices)
+        {
+            glBindBuffer(GL_ARRAY_BUFFER, world_geom->vbo);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(count) * sizeof(WorldVertex), data, GL_STREAM_DRAW);
+        }
+        else if (op == KfxRenderOp::DrawTriangles)
         {
             if (!atlas_bound)
             {
@@ -2929,9 +3292,9 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
                 }
             }
             glDepthFunc(use_mesh_depth ? GL_LEQUAL : GL_ALWAYS);
-            glDrawArrays(GL_TRIANGLES, cmd.vert_start, cmd.vert_count);
+            glDrawArrays(GL_TRIANGLES, first, count);
         }
-        else if (cmd.type == DrawCmd::CMD_CLEAR_KSPR_ATLAS)
+        else if (op == KfxRenderOp::ClearAtlas)
         {
             // Tile sets lose their layers here; give this frame's sets layers
             // again and re-upload the table before the next tile draw.
@@ -2942,12 +3305,46 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
             glBindVertexArray(world_geom->vao);
             atlas_bound = false;
         }
-        else if (cmd.type == DrawCmd::CMD_UPDATE_ANIMATED_TILES)
+        else if (op == KfxRenderOp::AnimateTiles)
         {
             if (m_atlas)
                 m_atlas->UpdateAnimatedTiles();
         }
+    };
+#ifdef KFX_BEVY_RENDER
+    const KfxRenderInput frame = {
+        cmds.triangles.data(), cmds.triangles.size(), m_rt_draw_cmds.data(), m_rt_draw_cmds.size(),
+#ifdef KFX_VERIFY_WORLD
+        cmds.tile_verts.data(), cmds.tile_verts.size()
+#else
+        nullptr, 0
+#endif
+    };
+    const int32_t result = kfx_world_render(m_rust_world, &frame, &submit,
+        [](void* ctx, KfxRenderOp op, const WorldVertex* data, int32_t first, int32_t count) noexcept {
+            (*static_cast<decltype(submit)*>(ctx))(op, data, first, count);
+        });
+    if (result != 0)
+    {
+        GLERR("Rust world rejected frame, status/vertex %d", result);
     }
+    else
+    {
+        ++m_rust_frames;
+        m_rust_vertices += cmds.triangles.size() * 3;
+    }
+#else
+    submit(KfxRenderOp::UploadVertices, cmds.tile_verts.data(), 0, int32_t(cmds.tile_verts.size()));
+    for (const auto& cmd : m_rt_draw_cmds)
+    {
+        if (cmd.type == DrawCmd::CMD_TILES)
+            submit(KfxRenderOp::DrawTriangles, nullptr, cmd.vert_start, cmd.vert_count);
+        else if (cmd.type == DrawCmd::CMD_CLEAR_KSPR_ATLAS)
+            submit(KfxRenderOp::ClearAtlas, nullptr, 0, 0);
+        else if (cmd.type == DrawCmd::CMD_UPDATE_ANIMATED_TILES)
+            submit(KfxRenderOp::AnimateTiles, nullptr, 0, 0);
+    }
+#endif
 
     glDepthFunc(GL_LEQUAL);
 
@@ -2955,6 +3352,26 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
     draw_shadows_gpu();
     glUseProgram(world_shader_id);
     glBindVertexArray(world_geom->vao);
+
+    // Composite turbulent wisps from back to front against the opaque
+    // depth buffer. Never write smoke depths over creatures or scenery.
+    if (!m_rt_portal_mist.empty() && wall_albedo)
+    {
+        glUniform3f(m_loc_mist_view,screen_w,screen_h,(BUCKETS_COUNT-1)*BUCKETS_STEP);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (size_t first=0; first<m_rt_portal_mist.size(); first+=64*8)
+        {
+            const auto count = (GLsizei)std::min<size_t>(64,(m_rt_portal_mist.size()-first)/8);
+            glUniform4fv(m_loc_mist,2*count,m_rt_portal_mist.data()+first);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP,0,4,count);
+        }
+        glDepthMask(GL_TRUE);
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
+        glUniform3f(m_loc_mist_view,0,0,0);
+    }
 
     // ── Keeper sprites ────────────────────────────────────────────────────────
     // Scissor-clip to the world viewport so sprites can't bleed into the
@@ -3050,6 +3467,13 @@ void GLWorldViewRenderer::DrawIsometricView()
     }
     if (!m_world_write_cmds)
         return;
+
+    const auto& lights = *get_corridor_lights();
+    m_portal_mist.resize(lights.mist_count * 8);
+    if (lights.mist_count)
+        memcpy(m_portal_mist.data(), lights.mist, lights.mist_count * sizeof(lights.mist[0]));
+    m_kit_time = lights.kit_time;
+    m_corridor_lights.assign(lights.anchors, lights.anchors + lights.count * 12);
 
     render_fade_tables = pixmap.fade_tables;
     render_ghost        = pixmap.ghost;

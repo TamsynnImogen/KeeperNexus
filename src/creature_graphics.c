@@ -20,6 +20,7 @@
 #include "kfx/ui/hd_ui.h"
 #include "kfx/renderer/RendererManager.h"
 #include "creature_graphics.h"
+#include "creature_models.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -406,6 +407,7 @@ void tint_thing(struct Thing *thing, TbPixel colour, unsigned char tint)
 
 TbBool update_creature_anim(struct Thing *thing, long speed, long seq_idx)
 {
+    creature_mesh_note_slot(thing, seq_idx);
     unsigned long i = get_creature_anim(thing, seq_idx);
     // Only update when it's a different sprite, or a different animation speed.
     if (i != thing->anim_sprite)
@@ -423,6 +425,7 @@ TbBool update_creature_anim(struct Thing *thing, long speed, long seq_idx)
 
 TbBool update_creature_animation_by_sprite(struct Thing *thing, long speed, long anim_idx)
 {
+    creature_mesh_note_slot(thing, -1);
     unsigned long i = get_td_animation_sprite(anim_idx);
     // Only update when it's a different sprite, or a different animation speed.
     if ((i != thing->anim_sprite) || ((speed != thing->anim_speed) && (speed != -1)))

@@ -62,10 +62,16 @@ debug.log
 
 # Local model, room and Workshop artwork overlays.
 __pycache__/
-/config/fxdata/models/
+/config/fxdata/models/*
+!/config/fxdata/models/avatar.knm
+!/config/fxdata/models/avatar.ktx2
+!/config/fxdata/models/avatar_*.knm
+!/config/fxdata/models/avatar_*.ktx2
 /config/fxdata/creature-lairs.ktx2
 /config/fxdata/nexus-casino.png
 /config/fxdata/nexus-casino.ktx2
 /config/fxdata/nexus-creature-icons.zip
 /config/mods/*/fxdata/*.zip
 /config/mods/wfto_creatures/fxdata/models/
+
+/target/

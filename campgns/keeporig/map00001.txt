@@ -33,6 +33,10 @@ SET_GENERATE_SPEED(400)
 
 START_MONEY(PLAYER0,2500)
 
+REM Fund five Create Imp casts to bring the three starting Imps up to eight.
+SET_GAME_RULE(ManaStart,20000,PLAYER0)
+SET_GAME_RULE(ManaHeartGain,120,PLAYER0)
+
 MAX_CREATURES(PLAYER0,7)
 
 ADD_CREATURE_TO_POOL(FLY,3)

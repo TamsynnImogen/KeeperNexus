@@ -22,6 +22,7 @@
 #include "globals.h"
 #include "bflib_basics.h"
 #include "room_data.h"
+#include "room_mesh.h"
 #include "player_data.h"
 #include "dungeon_data.h"
 #include "thing_data.h"
@@ -111,7 +112,7 @@ short room_grow_food(struct Room *room)
             if (thing_is_invalid(thing)) {
                 thing = find_base_thing_on_mapwho(TCls_Object, ObjMdl_StatueLit, stl_x, stl_y);
             }
-            if (thing_is_invalid(thing))
+            if (thing_is_invalid(thing) && !room_decoration_at(stl_x, stl_y))
             {
                 if ((roomst->storage_height < 0) || (get_floor_filled_subtiles_at(stl_x, stl_y) == roomst->storage_height))
                 {
@@ -132,7 +133,7 @@ short room_grow_food(struct Room *room)
 
 TbBool recreate_repositioned_food_in_room_on_subtile(struct Room *room, MapSubtlCoord stl_x, MapSubtlCoord stl_y, struct RoomReposition * rrepos)
 {
-    if ((rrepos->used < 0) || (room->used_capacity >= room->total_capacity)) {
+    if (room_decoration_at(stl_x, stl_y) || (rrepos->used < 0) || (room->used_capacity >= room->total_capacity)) {
         return false;
     }
     for (int ri = 0; ri < ROOM_REPOSITION_COUNT; ri++)
@@ -326,6 +327,8 @@ void count_food_in_room(struct Room *room)
 
 TbBool room_create_new_food_at(struct Room *room, MapSubtlCoord stl_x, MapSubtlCoord stl_y)
 {
+    if (room_decoration_at(stl_x, stl_y))
+        return false;
     struct Coord3d pos;
     pos.x.val = subtile_coord_center(stl_x);
     pos.y.val = subtile_coord_center(stl_y);

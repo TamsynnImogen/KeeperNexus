@@ -15,6 +15,12 @@ enabled. Start from a full KeeperFX installation with the required Dungeon Keepe
 data, then apply a Keeper Nexus build. Local graphics packs and third-party
 Workshop assets can be added to that installation according to their licences.
 
+## Avatar and room performances
+
+The Avatar uses the Guardian model on the battlefield. A claimed lair shows the oak bed, with fitted bedding and a breathing animation when the Avatar sleeps. A regular torture station plays the six-second Submission Frame performance. The frame and character follow the same simulation clock, including when the game is paused. These assets are included in `config/fxdata/models`.
+
+Build the engine with the [KeeperFX and Rust build instructions](docs/keeperfx-rust.md). The native models use the [Keeper Nexus creature format](docs/creature-models.md). The public sleeping mesh uses an original low-detail face. The scene exporter supports the locally supplied body overlay with `--local-body`.
+
 ## KeeperFX upstream
 
 [KeeperFX website](https://keeperfx.net) · [Keeper Klan community](https://discord.gg/hE4p7vy2Hb)

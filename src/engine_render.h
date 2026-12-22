@@ -30,10 +30,22 @@
 extern "C" {
 #endif
 /******************************************************************************/
-#define POLY_POOL_SIZE 16777216 // Originally 262144, adjusted for view distance
+#define POLY_POOL_SIZE (64 * 1024 * 1024) // Reserve for near-plane splitting of high-detail models
 #define Z_DRAW_DISTANCE_MAX 65536 // Originally 11232, adjusted for view distance
 #define BUCKETS_COUNT 4098 // Originally 704, adjusted for view distance. (65536/16)+2
 #define BUCKETS_STEP 16 // Bucket size in Z steps
+
+// Projected glass, wall and floor anchors, captured with the corresponding mesh.
+#define CORRIDOR_LIGHT_LIMIT 24
+#define PORTAL_MIST_LIMIT (64 * 16)
+struct CorridorLights {
+    int count;
+    float kit_time;
+    int mist_count;
+    float mist[PORTAL_MIST_LIMIT][8];
+    float anchors[CORRIDOR_LIGHT_LIMIT * 12];
+};
+const struct CorridorLights *get_corridor_lights(void);
 
 #define KEEPSPRITE_LENGTH 9149
 #define KEEPERSPRITE_ADD_OFFSET 16384

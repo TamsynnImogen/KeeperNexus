@@ -39,11 +39,19 @@ pub struct FrameHandoff {
 
 impl FrameHandoff {
     fn new() -> Self {
-        Self { state: Mutex::new(State::Initializing), changed: Condvar::new() }
+        Self {
+            state: Mutex::new(State::Initializing),
+            changed: Condvar::new(),
+        }
     }
 
-    fn wait_until(&self, condition: impl FnMut(&mut State) -> bool) -> std::sync::MutexGuard<'_, State> {
-        self.changed.wait_while(self.state.lock().unwrap(), condition).unwrap()
+    fn wait_until(
+        &self,
+        condition: impl FnMut(&mut State) -> bool,
+    ) -> std::sync::MutexGuard<'_, State> {
+        self.changed
+            .wait_while(self.state.lock().unwrap(), condition)
+            .unwrap()
     }
 
     fn initialized(&self) {
@@ -77,7 +85,8 @@ impl FrameHandoff {
     }
 
     fn take(&self) -> Option<FrameSlot> {
-        let mut state = self.wait_until(|state| !matches!(*state, State::Queued(_) | State::Stopped));
+        let mut state =
+            self.wait_until(|state| !matches!(*state, State::Queued(_) | State::Stopped));
         if let State::Queued(slot) = *state {
             *state = State::Rendering;
             Some(slot)

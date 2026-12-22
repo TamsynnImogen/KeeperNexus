@@ -39,6 +39,7 @@
 #include "thing_navigate.h"
 #include "room_data.h"
 #include "room_jobs.h"
+#include "room_arena.h"
 #include "map_utils.h"
 #include "gui_soundmsgs.h"
 #include "game_legacy.h"
@@ -159,6 +160,9 @@ void setup_move_to_new_training_position(struct Thing *thing, struct Room *room,
     struct CreatureModelConfig* crconf = creature_stats_get_from_thing(thing);
     if ( restart )
       cctrl->training.search_timeout = 50;
+    // A complete Arena trains in duels instead of at posts.
+    if (arena_setup_trainee(thing, room))
+        return;
     // Try partner training
     if ((crconf->partner_training > 0) && (THING_RANDOM(thing, 100) < crconf->partner_training))
     {
@@ -233,7 +237,7 @@ void setup_training_search_for_post(struct Thing *creatng)
         if (i == 0)
           i = room->slabs_list;
         // Per room tile code - find a nearest training post
-        thing = get_object_at_subtile_of_model_and_owned_by(slab_subtile_center(slb_x), slab_subtile_center(slb_y), 31, creatng->owner);
+        thing = get_object_at_subtile_of_model_and_owned_by(slab_subtile_center(slb_x), slab_subtile_center(slb_y), ObjMdl_TrainingPost, creatng->owner);
         if (!thing_is_invalid(thing))
         {
             long dist = get_2d_distance(&creatng->mappos, &thing->mappos);
@@ -266,7 +270,7 @@ struct Thing *find_training_post_just_next_to_creature(struct Thing *creatng)
     {
         long stl_x = creatng->mappos.x.stl.num + (long)small_around[i].delta_x;
         long stl_y = creatng->mappos.y.stl.num + (long)small_around[i].delta_y;
-        traintng = get_object_at_subtile_of_model_and_owned_by(stl_x, stl_y, 31, creatng->owner);
+        traintng = get_object_at_subtile_of_model_and_owned_by(stl_x, stl_y, ObjMdl_TrainingPost, creatng->owner);
         if (!thing_is_invalid(traintng))
             break;
     }
@@ -348,15 +352,16 @@ void process_creature_in_training_room(struct Thing *thing, struct Room *room)
             stl_y = slab_subtile(slb_y,corners[i].delta_y);
             traintng = INVALID_THING;
             // Check if any other creature is using that post; allow only unused posts
-            crtng = get_creature_of_model_training_at_subtile_and_owned_by(stl_x, stl_y, -1, thing->owner, thing->index);
+            crtng = get_creature_of_model_training_at_subtile_and_owned_by(stl_x, stl_y, CREATURE_ANY, thing->owner, thing->index);
             if (thing_is_invalid(crtng))
             {
-                traintng = get_object_at_subtile_of_model_and_owned_by(slab_subtile_center(slb_x), slab_subtile_center(slb_y), 31, thing->owner);
+                traintng = get_object_at_subtile_of_model_and_owned_by(slab_subtile_center(slb_x), slab_subtile_center(slb_y), ObjMdl_TrainingPost, thing->owner);
             }
             if (!thing_is_invalid(traintng))
             {
-                cctrl->training.pole_stl_x = slab_subtile_center(subtile_slab(thing->mappos.x.stl.num));
-                cctrl->training.pole_stl_y = slab_subtile_center(subtile_slab(thing->mappos.y.stl.num));
+                // Face the selected post from its adjacent strike position.
+                cctrl->training.pole_stl_x = traintng->mappos.x.stl.num;
+                cctrl->training.pole_stl_y = traintng->mappos.y.stl.num;
                 cctrl->moveto_pos.x.stl.num = stl_x;
                 cctrl->moveto_pos.y.stl.num = stl_y;
                 cctrl->moveto_pos.x.stl.pos = 128;
@@ -372,7 +377,20 @@ void process_creature_in_training_room(struct Thing *thing, struct Room *room)
             }
         }
         if (cctrl->training.mode == CrTrMd_SelectPositionNearTrainPost)
-          setup_move_to_new_training_position(thing, room, 1);
+        {
+            // A small room may have only the post we just walked up to.
+            traintng = find_training_post_just_next_to_creature(thing);
+            crtng = get_creature_of_model_training_at_subtile_and_owned_by(thing->mappos.x.stl.num,
+                thing->mappos.y.stl.num, CREATURE_ANY, thing->owner, thing->index);
+            if (thing_is_invalid(traintng) || !thing_is_invalid(crtng))
+                setup_move_to_new_training_position(thing, room, true);
+            else
+            {
+                cctrl->training.pole_stl_x = traintng->mappos.x.stl.num;
+                cctrl->training.pole_stl_y = traintng->mappos.y.stl.num;
+                cctrl->training.mode = CrTrMd_TurnToTrainPost;
+            }
+        }
         break;
     case CrTrMd_MoveToTrainPost:
         speed = get_creature_speed(thing);
@@ -380,7 +398,7 @@ void process_creature_in_training_room(struct Thing *thing, struct Room *room)
         if (i == 1)
         {
             // If there's already someone training at that position, go somewhere else
-            crtng = get_creature_of_model_training_at_subtile_and_owned_by(thing->mappos.x.stl.num, thing->mappos.y.stl.num, -1, thing->owner, thing->index);
+            crtng = get_creature_of_model_training_at_subtile_and_owned_by(thing->mappos.x.stl.num, thing->mappos.y.stl.num, CREATURE_ANY, thing->owner, thing->index);
             if (!thing_is_invalid(crtng))
             {
                 setup_move_to_new_training_position(thing, room, 1);
@@ -569,6 +587,9 @@ CrStateRet training(struct Thing *thing)
         set_start_state(thing);
         return CrStRet_ResetFail;
     }
+    // In a complete Arena, the duel pays and teaches; waiting is free.
+    if (arena_process_trainee(thing, room))
+        return CrStRet_Modified;
     struct Dungeon* dungeon = get_dungeon(thing->owner);
     GoldAmount training_cost = calculate_correct_creature_training_cost(thing);
     // Pay for the training

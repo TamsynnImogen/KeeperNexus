@@ -12,6 +12,7 @@
  *       faces * (u16 a, b, c)
  *       clips * (char name[16], u16 frames, u8 fps, u8 flags)   flags bit 0 = looping
  *       per clip, frames * bones * 12 float32    row-major 3x4 skinning matrices
+ *     KNCRMD03 adds shared-animation LODs and cloth. See docs/creature-models.md.
  *     KNCRMD02 omits the bone weights and stores frames * vertices map-space triplets.
  */
 /******************************************************************************/
@@ -31,6 +32,9 @@
 #include "creature_graphics.h"
 #include "game_legacy.h"
 #include "creature_states.h"
+#include "creature_control.h"
+#include "creature_states_mood.h"
+#include "creature_states_tortr.h"
 #include "thing_corpses.h"
 #include "thing_data.h"
 #include "kfx/rust_bridge.h"
@@ -112,8 +116,8 @@ const struct CreatureMesh *creature_mesh_for_model(ThingModel crmodel)
 
 const struct CreatureMesh *creature_mesh_named(const char *name)
 {
-    static struct { char name[32]; struct LoadedCreatureMesh mesh; } named[8];
-    for (int i = 0; i < 8; ++i)
+    static struct { char name[32]; struct LoadedCreatureMesh mesh; } named[16];
+    for (unsigned int i = 0; i < sizeof(named)/sizeof(named[0]); ++i)
     {
         if (named[i].mesh.checked && strcmp(named[i].name, name) == 0)
             return named[i].mesh.mesh;
@@ -133,8 +137,23 @@ const struct CreatureMesh *creature_mesh_named(const char *name)
     return NULL;
 }
 
+// Rendering-only hints. Keep them out of saves and multiplayer checksums.
+static struct RequestedSlot {
+    GameTurn creation_turn;
+    ThingModel model;
+    int slot;
+} requested_slots[THINGS_COUNT];
+
+void creature_mesh_note_slot(const struct Thing *thing, int slot)
+{
+    if (thing->index > 0 && thing->index < THINGS_COUNT)
+        requested_slots[thing->index] = (struct RequestedSlot){thing->creation_turn, thing->model, slot};
+}
+
 void creature_meshes_reset(void)
 {
+    kfx_cloth_reset();
+    memset(requested_slots, 0, sizeof(requested_slots));
     for (int i = 0; i < CREATURE_TYPES_MAX; ++i)
     {
         struct LoadedCreatureMesh *loaded = &loaded_meshes[i];
@@ -149,7 +168,7 @@ static const char *const slot_clips[][4] = {
     [CGI_Stand] = {"Stand", "Idle"},
     [CGI_Ambulate] = {"Ambulate", "Walk"},
     [CGI_Drag] = {"Drag", "Walk"},
-    [CGI_Attack] = {"Attack"},
+    [CGI_Attack] = {"Melee", "Attack"},
     [CGI_Dig] = {"Dig", "Attack"},
     [CGI_Smoke] = {"Smoke", "Relax", "Idle"},
     [CGI_Relax] = {"Relax", "Idle"},
@@ -243,14 +262,23 @@ static const char *state_clip(const struct Thing *thing, int slot)
     const TbBool moving = slot == CGI_Ambulate || slot == CGI_Drag;
     if (moving)
         return creature_is_dragging_something((struct Thing *)thing) ? "Drag" : NULL;
-    if (creature_is_being_tortured((struct Thing *)thing))
-        return "Torture";
+    if (creature_is_being_tortured_including_kinky((struct Thing *)thing))
+    {
+        // On a device the model lies in the device's own frame; see torture_device_for().
+        const struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+        const TbBool painful = creature_is_being_tortured((struct Thing *)thing);
+        if (!creature_control_invalid(cctrl) && cctrl->tortured.visual_state == CTVS_TortureInDevice)
+            return painful ? "TortureDevice" : "KinkyDevice";
+        if (painful)
+            return "Torture";
+    }
     switch (get_creature_state_besides_interruptions(thing))
     {
     case CrSt_CreatureEat: return "Eat";
+    case CrSt_Manufacturing: return slot == CGI_Attack ? "Manufacture" : NULL;
     case CrSt_ImpDigsDirt: case CrSt_ImpMinesGold: case CrSt_ImpReinforces: return "Dig";
     case CrSt_ImpImprovesDungeon: case CrSt_ImpConvertsDungeon: return "PrettyDance";
-    case CrSt_ImpToking: return "Relax";
+    case CrSt_ImpToking: return slot == CGI_Smoke ? "Smoke" : "Relax";
     case CrSt_CreatureInPrison: return slot == CGI_Stand || slot == CGI_Scream ? "Scream" : NULL;
     case CrSt_CreatureRoar: return "Roar";
     default: return NULL;
@@ -271,9 +299,15 @@ int creature_mesh_clip_for_thing(const struct CreatureMesh *mesh, const struct T
         return sleep;
     }
     int clip = -1, matched = -1;
-    for (size_t i = 0; i < sizeof(slot_order) && clip < 0; ++i)
+    const struct RequestedSlot *hint = &requested_slots[thing->index];
+    const int preferred = hint->model == thing->model && hint->creation_turn == thing->creation_turn
+        ? hint->slot : -1;
+    // Try the precise action first, then use the old priority for restored games.
+    for (size_t i = 0; i <= sizeof(slot_order) && clip < 0; ++i)
     {
-        const int slot = slot_order[i];
+        const int slot = i == 0 ? preferred : slot_order[i - 1];
+        if (slot < 0 || slot >= CREATURE_GRAPHICS_INSTANCES || !slot_clips[slot][0])
+            continue;
         matched = slot;
         if (get_creature_anim((struct Thing *)thing, slot) != thing->anim_sprite)
             continue;
@@ -285,14 +319,33 @@ int creature_mesh_clip_for_thing(const struct CreatureMesh *mesh, const struct T
     if (clip < 0)
         return -1;
     const char *action = state_clip(thing, matched);
+    if (!action && matched == CGI_Stand && anger_is_creature_angry(thing))
+        action = "Angry";
+    if (!action && matched == CGI_Ambulate)
+    {
+        const struct CreatureControl *ctrl = creature_control_get_from_thing(thing);
+        const int speed = creature_stats_get_from_thing(thing)->base_speed;
+        if (!creature_control_invalid(ctrl) && speed > 0 && ctrl->distance_to_destination > speed * 5 / 4)
+        {
+            const int run = creature_mesh_find_clip(mesh, "Run");
+            if (run >= 0)
+                clip = run;
+        }
+    }
     if (action != NULL)
     {
-        const int acted = creature_mesh_find_clip(mesh, action);
+        int acted = creature_mesh_find_clip(mesh, action);
+        if (acted < 0 && strcmp(action, "TortureDevice") == 0)
+            acted = creature_mesh_find_clip(mesh, "Torture");
         if (acted >= 0)
         {
             clip = acted;
-            *progress = creature_mesh_time_progress(mesh, clip, thing->index);
-            return clip;
+            if (strcmp(action, "Manufacture") != 0)
+            {
+                *progress = creature_mesh_time_progress(mesh, clip, thing->index);
+                return clip;
+            }
+            // A hammer swing follows the workshop sprite phase.
         }
     }
     // A body laid out from the start (no fall) holds the last frame of the fall.
@@ -314,6 +367,20 @@ int creature_mesh_clip_for_thing(const struct CreatureMesh *mesh, const struct T
         t = 0.f;
     if (t > 1.f)
         t = 1.f;
+    // The archer's ranged take releases at its midpoint. Align it to the
+    // instance action turn even for haste, possession and homing projectiles.
+    if (matched == CGI_RangedAttack && strcasecmp(mesh->clip[clip].name, "RangedAttack") == 0
+        && strcasecmp(creature_code_name(thing->model), "ARCHER") == 0)
+    {
+        const struct CreatureControl *ctrl = creature_control_get_from_thing(thing);
+        if (!creature_control_invalid(ctrl) && ctrl->instance_id && ctrl->inst_action_turns > 0
+            && ctrl->inst_action_turns < ctrl->inst_total_turns)
+        {
+            const float fire = ctrl->inst_action_turns;
+            const float turn = min(ctrl->inst_turn, ctrl->inst_total_turns);
+            t = turn <= fire ? .5f * turn / fire : .5f + .5f * (turn - fire) / (ctrl->inst_total_turns - fire);
+        }
+    }
     *progress = t;
     return clip;
 }
@@ -380,7 +447,9 @@ void creature_mesh_pose_with_bind_transform(const struct CreatureMesh *mesh, int
     {
         const unsigned char *vertex = mesh->vertex_data + v * VertexBytes;
         const unsigned char *skin = mesh->skin_data + v * SkinBytes;
-        const float x = (short)read_word(vertex), y = (short)read_word(vertex + 2), z = (short)read_word(vertex + 4);
+        const float x = mesh->unit * (short)read_word(vertex);
+        const float y = mesh->unit * (short)read_word(vertex + 2);
+        const float z = mesh->unit * (short)read_word(vertex + 4);
         float px = 0.f, py = 0.f, pz = 0.f;
         for (int k = 0; k < 4; ++k)
         {

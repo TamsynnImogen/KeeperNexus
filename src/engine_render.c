@@ -48,7 +48,10 @@
 #include "nexus_casino.h"
 #include "creature_graphics.h"
 #include "creature_models.h"
+#include "kfx/rust_bridge.h"
+#include "creature_states_tortr.h"
 #include "creature_states_prisn.h"
+#include "creature_instances.h"
 #include "creature_states.h"
 #include "creature_states_combt.h"
 #include "creature_states_gardn.h"
@@ -66,6 +69,7 @@
 #include "bflib_datetm.h"
 #include "thing_creature.h"
 #include "thing_doors.h"
+#include "thing_effects.h"
 #include "power_hand.h"
 #include "observer.h"
 #include "local_possession.h"
@@ -79,13 +83,16 @@
 #include "kjm_input.h"
 #include "player_instances.h"
 #include "roomspace_input.h"
+#include "map_columns.h"
 #include "room_data.h"
 #include "room_lair.h"
 #include "room_entrance.h"
 #include "room_mesh.h"
+#include "room_arena.h"
 #include "slab_data.h"
 #include "sprites.h"
 #include "thing_stats.h"
+#include "thing_corpses.h"
 #include "thing_list.h"
 #include "thing_traps.h"
 #include "vidfade.h"
@@ -205,6 +212,10 @@ unsigned char const height_masks[] = {
 struct MinMax minmaxs[MINMAX_LENGTH];
 unsigned char *getpoly;
 unsigned char poly_pool[POLY_POOL_SIZE];
+static unsigned int detailed_creature_faces;
+// Queuing copies the triangles, so all model draws can reuse these buffers.
+static struct EngineCoord creature_projection[CreatureMeshMaxVertices];
+static unsigned char creature_faces[CreatureMeshMaxFaces * MeshFaceBytes];
 unsigned char *poly_pool_end;
 struct BasicQ *buckets[BUCKETS_COUNT];
 long cells_away;
@@ -315,6 +326,7 @@ static unsigned int casino_sign_count;
 struct RoomTerrainKit;
 static const struct RoomTerrainKit *room_kit_for_floor(SlabKind kind);
 static void queue_room_kit_details(const struct RoomTerrainKit *kit, int x, int y, int floor_height, unsigned char edges);
+static TbBool queue_vault_pavement(const struct RoomTerrainKit *kit, int x, int y, int height, unsigned char edges);
 static enum WallTextureLayer bridge_liquid_layer(int x, int y);
 static TbBool queue_bridge_slab(int x, int y, enum WallTextureLayer liquid);
 static TbBool queue_nexus_room_surface(int theme, int x, int y, unsigned char edges);
@@ -330,12 +342,32 @@ static unsigned int rendered_room_count;
 static unsigned char rendered_door_slabs[(MAX_SUBTILES_X / STL_PER_SLB + 1) * (MAX_SUBTILES_Y / STL_PER_SLB + 1)];
 static TbBool rendered_doors;
 static TbBool render_treasury;
+static TbBool nexus_treasury;
+static TbBool nexus_hatchery;
+static const struct PropMeshPart *lair_decor;
+static const struct PropMeshPart *graveyard_model;
+static const struct PropMeshPart *barracks_model;
+static const struct PropMeshPart *guardpost_model;
+static const struct PropMeshPart *alchemy_model;
+static const struct PropMeshPart *arena_model;
+static const struct PropMeshPart *den_model;
+static const struct PropMeshPart *spirit_model;
+static const struct PropMeshPart *tavern_model;
+static const struct PropMeshPart *casino_model;
+static const struct PropMeshPart *temple_model;
+static const struct PropMeshPart *scavenger_model;
+static const struct PropMeshPart *workshop_model;
+static const struct PropMeshPart *chamber_model;
+static const struct PropMeshPart *prison_model;
+static const struct PropMeshPart *training_model;
+static const struct PropMeshPart *library_model;
 static TbBool render_lair_and_pen;
 static TbBool render_work_rooms;
 static TbBool render_extra_rooms;
 static TbBool render_nexus_rooms;
 static TbBool render_nexus_room_surfaces;
 static TbBool render_bridge_meshes;
+static TbBool nexus_bridges;
 static unsigned char bridge_draw_state[sizeof(rendered_door_slabs)];
 static unsigned char room_surface_draw_state[sizeof(rendered_door_slabs)];
 static int archives_decor_layer;
@@ -4487,9 +4519,13 @@ static const struct RoomTerrainKit room_terrain_kits[] = {
     {SlbT_BEAST_DEN, SlbT_BEAST_DEN_WALL, WallTextureBeastDenFloor, WallTexturePanelBeastDen, WorkRoomWallVariants, NULL, 1 + ExtraBeastDen, false},
     {SlbT_SPIRIT_CHAMBER, SlbT_SPIRIT_CHAMBER_WALL, WallTextureSpiritChamberFloor, WallTexturePanelSpiritChamber, WorkRoomWallVariants, NULL, 1 + ExtraSpiritChamber, false},
     {SlbT_TAVERN, SlbT_TAVERN_WALL, WallTextureTavernFloor, WallTexturePanelTavern, WorkRoomWallVariants, NULL, 1 + ExtraTavern, false},
+    // Tagged floor and prop layers use the existing 3x3 and plain UV paths.
+    {SlbT_SCAVENGER, SlbT_SCAVENGER_WALL, WallTextureArchivesFloorEdge, WallTextureNone, 1, NULL, 0, false},
+    // The Nexus Casino kit tags its floor with bit 7 on the first Casino layer.
+    {SlbT_CASINO, SlbT_CASINO_WALL, WallTextureCasino, WallTextureNone, 1, NULL, 0, false},
 };
 enum { RoomKitPrison = 6, RoomKitBridgeWood = RoomKitPrison + 7, RoomKitBridgeStone,
-    RoomKitArena, RoomKitBeastDen, RoomKitSpiritChamber, RoomKitTavern };
+    RoomKitArena, RoomKitBeastDen, RoomKitSpiritChamber, RoomKitTavern, RoomKitScavenger, RoomKitCasino };
 
 static const struct RoomTerrainKit *room_kit_for_floor(SlabKind kind)
 {
@@ -4498,21 +4534,23 @@ static const struct RoomTerrainKit *room_kit_for_floor(SlabKind kind)
     case SlbT_TREASURE: return render_treasury ? &room_terrain_kits[0] : NULL;
     case SlbT_LAIR: return render_lair_and_pen ? &room_terrain_kits[1] : NULL;
     case SlbT_GARDEN: return render_lair_and_pen ? &room_terrain_kits[2] : NULL;
-    case SlbT_TRAINING: return render_work_rooms ? &room_terrain_kits[3] : NULL;
-    case SlbT_LIBRARY: return render_work_rooms ? &room_terrain_kits[4] : NULL;
-    case SlbT_WORKSHOP: return render_work_rooms ? &room_terrain_kits[5] : NULL;
-    case SlbT_PRISON: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison] : NULL;
-    case SlbT_TORTURE: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison + 1] : NULL;
-    case SlbT_GRAVEYARD: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison + 2] : NULL;
-    case SlbT_TEMPLE: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison + 3] : NULL;
-    case SlbT_BARRACKS: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison + 4] : NULL;
-    case SlbT_GUARDPOST: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison + 5] : NULL;
-    case SlbT_ALCHEMY_AREA: return render_extra_rooms ? &room_terrain_kits[RoomKitPrison + 6] : NULL;
+    case SlbT_TRAINING: return (training_model || render_work_rooms) ? &room_terrain_kits[3] : NULL;
+    case SlbT_LIBRARY: return (library_model || render_work_rooms) ? &room_terrain_kits[4] : NULL;
+    case SlbT_SCAVENGER: return scavenger_model ? &room_terrain_kits[RoomKitScavenger] : NULL;
+    case SlbT_WORKSHOP: return (workshop_model || render_work_rooms) ? &room_terrain_kits[5] : NULL;
+    case SlbT_PRISON: return (prison_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison] : NULL;
+    case SlbT_TORTURE: return (chamber_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison + 1] : NULL;
+    case SlbT_GRAVEYARD: return (graveyard_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison + 2] : NULL;
+    case SlbT_TEMPLE: return (temple_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison + 3] : NULL;
+    case SlbT_BARRACKS: return (barracks_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison + 4] : NULL;
+    case SlbT_GUARDPOST: return (guardpost_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison + 5] : NULL;
+    case SlbT_ALCHEMY_AREA: return (alchemy_model || render_extra_rooms) ? &room_terrain_kits[RoomKitPrison + 6] : NULL;
     case SlbT_BRIDGE: return render_extra_rooms ? &room_terrain_kits[RoomKitBridgeWood] : NULL;
-    case SlbT_ARENA: return render_nexus_rooms ? &room_terrain_kits[RoomKitArena] : NULL;
+    case SlbT_ARENA: return (arena_model || render_nexus_rooms) ? &room_terrain_kits[RoomKitArena] : NULL;
     case SlbT_BEAST_DEN: return render_nexus_rooms ? &room_terrain_kits[RoomKitBeastDen] : NULL;
     case SlbT_SPIRIT_CHAMBER: return render_nexus_rooms ? &room_terrain_kits[RoomKitSpiritChamber] : NULL;
     case SlbT_TAVERN: return render_nexus_rooms ? &room_terrain_kits[RoomKitTavern] : NULL;
+    case SlbT_CASINO: return casino_model ? &room_terrain_kits[RoomKitCasino] : NULL;
     default: return NULL;
     }
 }
@@ -4520,6 +4558,15 @@ static const struct RoomTerrainKit *room_kit_for_floor(SlabKind kind)
 static TbBool render_wall_materials;
 static TbBool render_ground_surfaces;
 static TbBool render_wall_meshes;
+static TbBool corridor_floor_atlas;
+static TbBool heart_kit;
+static struct CorridorLights corridor_lights;
+
+const struct CorridorLights *get_corridor_lights(void)
+{
+    return &corridor_lights;
+}
+
 static TbBool standard_wall_profile_loaded;
 static TbBool standard_wall_variants_loaded;
 
@@ -4530,6 +4577,10 @@ static TbBool load_wall_mesh_profiles(void)
     if (checked)
         return ready;
     checked = true;
+    corridor_floor_atlas = LbFileExists(prepare_file_path(FGrp_FxData, "corridor-v2.flag"));
+    heart_kit = dungeon_heart_has_braziers();
+    if (corridor_floor_atlas)
+        SYNCLOG("Using Keeper Nexus corridor floor atlas");
     const size_t header_size = sizeof("KNWMESH1") - 1;
     unsigned char data[sizeof("KNWMESH1") - 1 + sizeof(wall_mesh_profiles)];
     const char *path = prepare_file_path(FGrp_FxData, "wall-meshes.dat");
@@ -4584,6 +4635,16 @@ static enum WallTextureLayer wall_texture_layer(int stl_x, int stl_y, TbBool rev
         return WallTextureRockSide;
     if ((kind >= SlbT_WALLDRAPE && kind <= SlbT_DAMAGEDWALL) || kind == SlbT_GOLD_WALL || (render_treasury && kind == SlbT_TREASURE_WALL)
         || (render_lair_and_pen && (kind == SlbT_LAIR_WALL || kind == SlbT_GARDEN_WALL))
+        || (graveyard_model && kind == SlbT_GRAVEYARD_WALL)
+        || (barracks_model && kind == SlbT_BARRACKS_WALL)
+        || (alchemy_model && kind == SlbT_ALCHEMY_WALL)
+        || (arena_model && kind == SlbT_ARENA_WALL)
+        || (den_model && kind == SlbT_BEAST_DEN_WALL)
+        || (spirit_model && kind == SlbT_SPIRIT_CHAMBER_WALL)
+        || (tavern_model && kind == SlbT_TAVERN_WALL)
+        || (casino_model && kind == SlbT_CASINO_WALL)
+        || (temple_model && kind == SlbT_TEMPLE_WALL)
+        || (scavenger_model && kind == SlbT_SCAVENGER_WALL)
         || (render_work_rooms && (kind == SlbT_TRAINING_WALL || kind == SlbT_LIBRARY_WALL || kind == SlbT_WORKSHOP_WALL))
         || (render_extra_rooms && (kind == SlbT_PRISON_WALL || kind == SlbT_TORTURE_WALL || kind == SlbT_GRAVEYARD_WALL
             || kind == SlbT_TEMPLE_WALL || kind == SlbT_BARRACKS_WALL || kind == SlbT_ALCHEMY_WALL))
@@ -4726,9 +4787,80 @@ static enum WallTextureLayer standard_floor_texture(int x, int y, TbBool reveale
     if (!render_wall_materials || !revealed)
         return WallTextureNone;
     const struct SlabMap *slab = get_slabmap_for_subtile(x, y);
-    if ((slab->kind != SlbT_CLAIMED && !rendered_door_slab_at(x, y)) || slabmap_owner(slab) != my_player_number)
+    // Visible rival corridors need the same paving with their own seal.
+    const TbBool claimed = slab->kind == SlbT_CLAIMED;
+    if (!claimed && !rendered_door_slab_at(x, y))
+        return WallTextureNone;
+    if ((!claimed || !corridor_floor_atlas) && slabmap_owner(slab) != my_player_number)
         return WallTextureNone;
     return terrain_variant_key(x, y, WallFaceCount + 1) & 1u ? WallTextureStandardFloorB : WallTextureStandardFloorA;
+}
+
+static void queue_corridor_sign(int x, int y, int side);
+
+enum CorridorNeighbor { CorridorOpen, CorridorWall, CorridorThreshold };
+
+static enum CorridorNeighbor corridor_neighbor(int x, int y)
+{
+    if (subtile_coords_invalid(x, y))
+        return CorridorOpen;
+    const struct Map *map = get_map_block_at(x, y);
+    if (!map_block_revealed(map, my_player_number))
+        return CorridorOpen;
+    const SlabKind kind = get_slabmap_for_subtile(x, y)->kind;
+    if (kind == SlbT_CLAIMED)
+        return CorridorOpen;
+    if (slab_kind_is_door(kind))
+        return CorridorThreshold;
+    if (map->flags & SlbAtFlg_Blocking)
+        return CorridorWall;
+    if (slab_kind_is_room(kind) || kind == SlbT_PATH || kind == SlbT_ROCK_FLOOR)
+        return CorridorThreshold;
+    return CorridorOpen;
+}
+
+// Edges use N,S,W,E bits. Connectors mark isolated diagonal walls NW,NE,SW,SE.
+// Work from the slab centre so every subtile gets exactly the same mask.
+static void corridor_floor_region(struct WallTextureRegion *region, int x, int y)
+{
+    int cx = slab_subtile_center(subtile_slab(x));
+    int cy = slab_subtile_center(subtile_slab(y));
+    unsigned int edges = 0, corners = 0;
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        const int dx = wall_neighbor[side][0] * STL_PER_SLB;
+        const int dy = wall_neighbor[side][1] * STL_PER_SLB;
+        enum CorridorNeighbor neighbor = corridor_neighbor(cx + dx, cy + dy);
+        if (neighbor == CorridorWall)
+            edges |= 1u << side;
+        // One post at the start of each continuous transition. Preserve the
+        // walking centre and never place a post between two corridor slabs.
+        if (x == cx && y == cy && neighbor == CorridorThreshold)
+        {
+            const int px = cx + dy, py = cy - dx;
+            if (subtile_coords_invalid(px, py) || get_slabmap_for_subtile(px, py)->kind != SlbT_CLAIMED
+                || corridor_neighbor(px + dx, py + dy) != CorridorThreshold)
+                queue_corridor_sign(cx, cy, side);
+        }
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+        const int horizontal = 2 + (i & 1), vertical = i >> 1;
+        if (edges & ((1u << horizontal) | (1u << vertical)))
+            continue;
+        const int nx = cx + wall_neighbor[horizontal][0] * STL_PER_SLB;
+        const int ny = cy + wall_neighbor[vertical][1] * STL_PER_SLB;
+        if (corridor_neighbor(nx, ny) == CorridorWall)
+            corners |= 1u << i;
+    }
+    const unsigned int key = terrain_variant_key(cx, cy, WallFaceCount + 1);
+    region->layer = !edges && !corners && key % 11 == 0 ? WallTextureStandardFloorB : WallTextureStandardFloorA;
+    region->exposed_edges = edges;
+    region->connectors = corners;
+    // Only claimed floors receive a seal. Doors and room underlays share
+    // these texture layers, but have no reason to display one.
+    if (region->team_colour)
+        region->team_colour |= 16;
 }
 
 static unsigned char room_kit_floor_edges(int x, int y, const struct SlabMap *floor)
@@ -4743,6 +4875,91 @@ static unsigned char room_kit_floor_edges(int x, int y, const struct SlabMap *fl
             edges |= 1u << side;
     }
     return edges;
+}
+
+// Arena sand: bit 16 sets the chalk sun on the room's centre slab. Pit slabs
+// set bit 32 and report the sides facing the rim or a stair, where the shader
+// paints the red ring. Rim and stair slabs keep their room edges for the kerb.
+static void arena_floor_region(struct WallTextureRegion *region, const struct SlabMap *floor, int x, int y)
+{
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    const struct Room *room = room_get(floor->room_index);
+    region->team_colour |= 128;
+    if (room_exists(room) && sx == subtile_slab(room->central_stl_x) && sy == subtile_slab(room->central_stl_y))
+        region->team_colour |= 16;
+    const int pit = 1 + DUNGEON_SUBFLOOR_LEVELS;
+    const int cx = slab_subtile_center(sx), cy = slab_subtile_center(sy);
+    if (get_map_block_at(cx, cy)->floor_recess != pit)
+        return;
+    unsigned char ring = 0;
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        const struct Map *next = get_map_block_at(cx + STL_PER_SLB * wall_neighbor[side][0],
+            cy + STL_PER_SLB * wall_neighbor[side][1]);
+        if (next->floor_recess != pit)
+            ring |= 1u << side;
+    }
+    region->team_colour |= 32;
+    region->exposed_edges = ring;
+}
+
+// Beast Den: bit 7 selects the den materials, bit 4 a moss sleeping hollow
+// and bit 5 the bottom of the burrow shaft. The log edge follows the exposed
+// room edges, like the Arena kerb.
+// Spirit Chamber: bit 7 selects its materials and bit 4 the moon-phase disc
+// under the soul lantern. The silver border follows the exposed room edges.
+static void spirit_floor_region(struct WallTextureRegion *region, const struct SlabMap *floor, int x, int y)
+{
+    region->team_colour |= 128;
+    const struct Room *room = room_get(floor->room_index);
+    if (room_exists(room) && subtile_slab(x) == subtile_slab(room->central_stl_x)
+        && subtile_slab(y) == subtile_slab(room->central_stl_y))
+        region->team_colour |= 16;
+}
+
+// Tavern: bit 7 selects its materials and bit 4 the slate barley inset. The
+// insets lie on the inner slabs beside the bread oven, between the dining
+// tables. The copper sill follows the exposed room edges.
+static void tavern_floor_region(struct WallTextureRegion *region, const struct SlabMap *floor, int x, int y)
+{
+    region->team_colour |= 128;
+    const struct Room *room = room_get(floor->room_index);
+    if (!room_exists(room))
+        return;
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    if (abs(sx - subtile_slab(room->central_stl_x)) + abs(sy - subtile_slab(room->central_stl_y)) != 1)
+        return;
+    for (int i = 0; i < 4; ++i)
+        if (get_slabmap_block(sx + wall_neighbor[i][0], sy + wall_neighbor[i][1])->room_index != floor->room_index)
+            return;
+    region->team_colour |= 16;
+}
+
+// Casino: bit 7 selects its materials and bit 4 the eight-spoke wheel
+// mosaic on the inner slabs beside the centre. The gilt diamond border
+// follows the exposed room edges.
+static void casino_floor_region(struct WallTextureRegion *region, const struct SlabMap *floor, int x, int y)
+{
+    region->team_colour |= 128;
+    const struct Room *room = room_get(floor->room_index);
+    if (!room_exists(room))
+        return;
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    if (abs(sx - subtile_slab(room->central_stl_x)) + abs(sy - subtile_slab(room->central_stl_y)) != 1)
+        return;
+    for (int i = 0; i < 4; ++i)
+        if (get_slabmap_block(sx + wall_neighbor[i][0], sy + wall_neighbor[i][1])->room_index != floor->room_index)
+            return;
+    region->team_colour |= 16;
+}
+
+static void den_floor_region(struct WallTextureRegion *region, int x, int y)
+{
+    region->team_colour |= 128;
+    if (get_map_block_at(x, y)->floor_recess != 0)
+        region->team_colour |= 32;
+    else if (den_hollow_slab(subtile_slab(x), subtile_slab(y)))
+        region->team_colour |= 16;
 }
 
 static TbBool is_room_kit_wall(const struct RoomTerrainKit *kit, const struct SlabMap *slab)
@@ -5118,8 +5335,14 @@ static void draw_recessed_floor_walls(struct EngineCol *const columns[4], int x,
 {
     static const signed char corner_x[4] = {0, 1, 1, 0};
     static const signed char corner_y[4] = {0, 0, 1, 1};
+    // The Nexus Arena faces its pit with masonry, using bit 64 on its floor layer.
+    const TbBool nexus_pit = arena_model && get_slabmap_for_subtile(x, y)->kind == SlbT_ARENA;
+    // The Beast Den's burrow shaft is lined with dark root-bound earth.
+    const TbBool den_shaft = den_model && get_slabmap_for_subtile(x, y)->kind == SlbT_BEAST_DEN;
     const struct WallTextureRegion stone = {
-        .layer = render_nexus_room_surfaces ? WallTextureArenaStands : WallTextureNone,
+        .layer = nexus_pit ? WallTextureArenaFloor : den_shaft ? WallTextureBeastDenFloor
+            : render_nexus_room_surfaces ? WallTextureArenaStands : WallTextureNone,
+        .team_colour = nexus_pit || den_shaft ? 128 | 64 : 0,
     };
     for (int i = 0; i < WallFaceCount; ++i)
     {
@@ -5153,6 +5376,70 @@ static void draw_recessed_floor_walls(struct EngineCol *const columns[4], int x,
             }
         }
     }
+}
+
+// Keep alternate machine cells as anvils. The floor and equipment must
+// agree on which ones sit over a flue after sale or expansion.
+static TbBool workshop_forge_at(int x, int y)
+{
+    return ((subtile_slab(x) + subtile_slab(y)) & 1) != 0;
+}
+
+// A single painter's bucket for an entire triangle can put a strip of
+// floor in front of a low bed. Retain the terrain's exact shared screen
+// edges and lighting, but project its depth like the furniture above it.
+static TbBool draw_decor_floor(struct EngineCoord *const corners[4], int x, int y, int height,
+    struct WallTextureRegion region)
+{
+    const TbBool decorated = (lair_decor && region.layer == WallTextureLairFloor)
+        || (graveyard_model && region.layer == WallTextureCryptFloor)
+        || (barracks_model && region.layer == WallTextureGarrisonFloor && (region.team_colour & 128))
+        || (alchemy_model && region.layer == WallTextureAlchemyFloor && (region.team_colour & 128))
+        || (arena_model && region.layer == WallTextureArenaFloor && (region.team_colour & 128))
+        || (den_model && region.layer == WallTextureBeastDenFloor && (region.team_colour & 128))
+        || (spirit_model && region.layer == WallTextureSpiritChamberFloor && (region.team_colour & 128))
+        || (tavern_model && region.layer == WallTextureTavernFloor && (region.team_colour & 128))
+        || (casino_model && region.layer == WallTextureCasino && (region.team_colour & 128))
+        || (temple_model && region.layer == WallTextureSanctuaryFloor)
+        || (scavenger_model && region.layer == WallTextureArchivesFloorEdge)
+        || (workshop_model && region.layer == WallTextureFoundryFloor)
+        || (chamber_model && region.layer == WallTextureTortureFloor)
+        || (prison_model && region.layer == WallTexturePrisonFloor)
+        || (training_model && region.layer == WallTextureBarracksFloor)
+        || (library_model && region.layer == WallTextureArchivesFloor)
+        || (nexus_hatchery && region.layer == WallTexturePenFloor);
+    if (!decorated || poly_pool_end - getpoly < 2 * (ptrdiff_t)sizeof(struct BucketKindTexturedMeshTriangle))
+        return false;
+    static const unsigned char uv[4][2] = {{0,0},{1,0},{1,1},{0,1}};
+    struct PolyPoint points[4];
+    uint16_t depth[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        const int u = uv[i][0], v = uv[i][1];
+        const struct EngineCoord projected = project_mesh_point(subtile_coord(x+u, 0),
+            subtile_coord(y+v, 0), height * COORD_PER_STL);
+        depth[i] = clamp(projected.z, 0, UINT16_MAX);
+        points[i] = wall_mesh_point(corners[i], u, v);
+    }
+    for (int i = 0; i < 4; i += 2)
+    {
+        const int j = i+1, k = (i+2)&3;
+        if ((corners[i]->clip_flags & corners[j]->clip_flags & corners[k]->clip_flags & 0x1f8)
+            || !wall_mesh_front_facing(corners[i], corners[j], corners[k]))
+            continue;
+        const int bucket = clamp(max(depth[i], max(depth[j], depth[k])) / 16, 1, BUCKETS_COUNT-1);
+        struct BucketKindTexturedMeshTriangle *tri = (struct BucketKindTexturedMeshTriangle *)getpoly;
+        getpoly += sizeof(*tri);
+        *tri = (struct BucketKindTexturedMeshTriangle){
+            .b = {.kind = QK_TexturedMeshTriangle, .next = buckets[bucket]},
+            .point = {points[i], points[j], points[k]},
+            .depth = {depth[i], depth[j], depth[k]},
+            // Allow for rounding at shared, integer screen coordinates.
+            .material = region, .affine = true, .depth_bias = 4,
+        };
+        buckets[bucket] = &tri->b;
+    }
+    return true;
 }
 
 static void draw_terrain_top(struct EngineCol *back, struct EngineCol *front, int height,
@@ -5218,15 +5505,229 @@ static void draw_terrain_top(struct EngineCol *back, struct EngineCol *front, in
             kit = &room_terrain_kits[RoomKitBridgeStone];
         if (kit != NULL)
         {
-            region.layer = kit->floor_layer;
+            region.layer = nexus_treasury && kit->floor == SlbT_TREASURE
+                ? WallTextureStandardFloorA : kit->floor_layer;
             region.exposed_edges = room_kit_floor_edges(stl_x, stl_y, floor);
             region.team_colour = mesh_team_colour(slabmap_owner(floor));
-            if (render_nexus_room_surfaces && kit->extra_theme > ExtraRoomThemes)
+            if (graveyard_model && kit->floor == SlbT_GRAVEYARD)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+                const unsigned key = terrain_variant_key(sx,sy,109);
+                region.team_colour |= 128 | ((key & 1) ? 64 : 0);
+                if (layout->part == GraveyardTomb || layout->part == GraveyardStone)
+                    region.team_colour |= 32;
+                else if (layout->part == GraveyardVault || (key & 2))
+                    region.team_colour |= 16;
+                region.connectors = layout->part == GraveyardVault ? 3 : layout->part == GraveyardTomb ? 2 : 1;
+            }
+            if (barracks_model && kit->floor == SlbT_BARRACKS)
+            {
+                // The muster star marks the room centre. Every other slab on
+                // the room boundary carries the parade boards and chevrons.
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct Room *room = room_get(floor->room_index);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+                region.team_colour |= 128;
+                if (room_exists(room) && sx == subtile_slab(room->central_stl_x) && sy == subtile_slab(room->central_stl_y))
+                    region.team_colour |= 16;
+                else if (region.exposed_edges != 0)
+                    region.team_colour |= 32;
+                region.connectors = layout->part == BarracksTable ? 3
+                    : (layout->part == BarracksStandard || (layout->part == BarracksChest && !layout->walls)) ? 1 : 0;
+            }
+            if (alchemy_model && kit->floor == SlbT_ALCHEMY_AREA)
+            {
+                // Bit 16 sets the amber grate under the cauldron and on every
+                // third inner slab. The shader adds the copper drain along exposed edges.
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct Room *room = room_get(floor->room_index);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+                region.team_colour |= 128;
+                if (room_exists(room) && region.exposed_edges == 0)
+                {
+                    const int dx = sx - subtile_slab(room->central_stl_x), dy = sy - subtile_slab(room->central_stl_y);
+                    if (dx % 3 == 0 && dy % 3 == 0)
+                        region.team_colour |= 16;
+                }
+                if (layout->part == AlchemyCauldron)
+                    region.team_colour |= 16;
+                region.connectors = layout->part == AlchemyCauldron ? 3 : 0;
+            }
+            if (guardpost_model && kit->floor == SlbT_GUARDPOST)
+            {
+                // Bit 64 selects the guard post sets on the shared Garrison layer.
+                // Bit 16 sets the eye badge under each pennant.
+                const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(stl_x),subtile_slab(stl_y));
+                region.team_colour |= 128 | 64;
+                if (layout->part == GuardPennant)
+                    region.team_colour |= 16;
+                region.connectors = layout->part == GuardPlatform ? 3 : 0;
+            }
+            if (temple_model && kit->floor == SlbT_TEMPLE)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct Room *room = room_get(floor->room_index);
+                region.team_colour |= 128;
+                if (room_exists(room) && room->creatures_list)
+                    region.team_colour |= 64;
+                if (subtile_has_sacrificial_on_top(stl_x,stl_y))
+                {
+                    // Join adjacent pools. Match the drop test even on custom maps.
+                    region.team_colour |= 16;
+                    if (room_exists(room) && sx == subtile_slab(room->central_stl_x)
+                        && sy == subtile_slab(room->central_stl_y))
+                        region.team_colour |= 32;
+                    for (int i=0; i<WallFaceCount; ++i)
+                    {
+                        const int nx = slab_subtile_center(sx+wall_neighbor[i][0]);
+                        const int ny = slab_subtile_center(sy+wall_neighbor[i][1]);
+                        if ((region.exposed_edges & (1u<<i)) || !subtile_has_sacrificial_on_top(nx,ny))
+                            region.connectors |= 1u << i;
+                    }
+                }
+                else
+                {
+                    const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+                    if (layout->part == TempleStatue || layout->part == TempleAltar)
+                        region.team_colour |= 32;
+                    if (layout->part == TempleAltar)
+                        region.connectors = 10+layout->side;
+                    else if (layout->part >= TempleStatue && layout->part <= TempleCenser)
+                        region.connectors = 5+layout->x/COORD_PER_STL+3*(layout->y/COORD_PER_STL);
+                }
+            }
+            if (kit->floor == SlbT_SCAVENGER)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+                const struct Room *room = room_get(floor->room_index);
+                region.team_colour |= 128;
+                if (layout->part == ScavengerSpiral)
+                    region.team_colour |= 32;
+                else if (layout->part == ScavengerInlay)
+                    region.team_colour |= 16;
+                else if (layout->solid & 0x010)
+                {
+                    region.team_colour |= 16;
+                    region.connectors = (layout->solid & 0x028) ? 2 : 1;
+                }
+                if (room_exists(room) && room->creatures_list)
+                    region.team_colour |= 64;
+            }
+            if (workshop_model && kit->floor == SlbT_WORKSHOP)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const int x = slab_subtile_center(sx), y = slab_subtile_center(sy);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx, sy);
+                const unsigned int variant = terrain_variant_key(x,y,83);
+                region.team_colour |= 128 | ((variant & 3u) << 5);
+                const TbBool machine = thing_exists(find_base_thing_on_mapwho(TCls_Object, ObjMdl_WorkshopMachine, x,y));
+                if ((layout->walls && layout->part == WorkshopFirebox && (sx+sy)%2 == 0)
+                    || (machine && workshop_forge_at(x,y)))
+                    region.team_colour |= 16;
+                if (machine || thing_exists(find_base_thing_on_mapwho(TCls_Object, ObjMdl_Anvil,x,y)))
+                    region.connectors = 1;
+            }
+            if (chamber_model && kit->floor == SlbT_TORTURE)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx, sy);
+                const struct Thing *station = find_base_thing_on_mapwho(TCls_Object, ObjMdl_Torturer,
+                    slab_subtile_center(sx), slab_subtile_center(sy));
+                region.team_colour |= 128 | ((terrain_variant_key(stl_x, stl_y, 104) & 3u) << 5);
+                if (thing_exists(station))
+                    region.team_colour |= 16;
+                else if (layout->part == ChamberCoals)
+                    region.connectors = 1 + (layout->x/COORD_PER_STL+1) + 3*(layout->y/COORD_PER_STL+1);
+            }
+            if (prison_model && kit->floor == SlbT_PRISON)
+            {
+                const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(stl_x), subtile_slab(stl_y));
+                region.connectors = layout->bars;
+                // Use the two mirror bits to orient the contact shadow in furnished corners.
+                region.team_colour |= 128;
+                if (layout->part == PrisonHatch)
+                    region.team_colour |= 16;
+                else if (layout->part == PrisonPallet || layout->part == PrisonPail)
+                    region.team_colour |= 64 | (layout->x > 0 ? 32 : 0) | (layout->y > 0 ? 16 : 0);
+                else
+                {
+                    static const unsigned char mirrors[] = {0, 32, 48};
+                    region.team_colour |= mirrors[terrain_variant_key(stl_x, stl_y, 97) % 3u];
+                }
+            }
+            if (training_model && kit->floor == SlbT_TRAINING)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const TbBool post = thing_exists(find_base_thing_on_mapwho(TCls_Object, ObjMdl_TrainingPost,
+                    slab_subtile_center(sx), slab_subtile_center(sy)));
+                // Mirror a whole slab at a time. Chalk belongs to the post, even after a room edit.
+                region.team_colour |= 128 | (post ? 16 : 0) | ((terrain_variant_key(stl_x, stl_y, 83) & 3u) << 5);
+            }
+            if (library_model && kit->floor == SlbT_LIBRARY)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const struct Room *room = subtile_room_get(stl_x, stl_y);
+                const struct RoomDecorLayout *layout = room_decor_layout_at(sx, sy);
+                // Bit 7 selects Library materials. The other high bits locate
+                // the mosaic or the contact shadows beneath the study furniture.
+                region.team_colour |= 128;
+                if (layout->part == LibraryDesk)
+                    region.team_colour |= layout->side ? 96 : 64;
+                else if (layout->part == LibraryGlobe)
+                    region.team_colour |= 32;
+                else if (thing_exists(find_base_thing_on_mapwho(TCls_Object, ObjMdl_ArchivesClutter,
+                    slab_subtile_center(sx), slab_subtile_center(sy))))
+                    region.team_colour |= 48;
+                else if (room_exists(room) && subtile_slab(room->central_stl_x) == sx
+                    && subtile_slab(room->central_stl_y) == sy)
+                    region.team_colour |= 16;
+            }
+            if (lair_decor && kit->floor == SlbT_LAIR)
+            {
+                const int sx = subtile_slab(stl_x), sy = subtile_slab(stl_y);
+                const unsigned int key = terrain_variant_key(stl_x, stl_y, 81);
+                const TbBool rug = (!region.exposed_edges && (sx+sy) % 2 == 1)
+                    || region.exposed_edges == 15;
+                region.team_colour |= (rug ? 16 : 0) | ((key & 3u) << 5);
+            }
+            if (nexus_hatchery && kit->floor == SlbT_GARDEN)
+            {
+                // Mirror or transpose whole slabs, keeping all nine subtiles in sync.
+                const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(stl_x), subtile_slab(stl_y));
+                if (layout->part == RoostCoop)
+                    region.team_colour |= 128 | (layout->x < 0 ? 16 : 0) | (layout->y < 0 ? 32 : 0);
+                else
+                    region.team_colour |= (terrain_variant_key(stl_x, stl_y, 71) & 7u) << 4;
+            }
+            if (nexus_treasury && kit->floor == SlbT_TREASURE)
+                room_surface_drawn = queue_vault_pavement(kit, stl_x, stl_y, height, region.exposed_edges);
+            else if (render_nexus_room_surfaces && kit->extra_theme > ExtraRoomThemes
+                && !(arena_model && kit->floor == SlbT_ARENA) && !(den_model && kit->floor == SlbT_BEAST_DEN)
+                && !(spirit_model && kit->floor == SlbT_SPIRIT_CHAMBER)
+                && !(tavern_model && kit->floor == SlbT_TAVERN))
                 room_surface_drawn = queue_nexus_room_surface(kit->extra_theme - 1, stl_x, stl_y, region.exposed_edges);
             queue_room_kit_details(kit, stl_x, stl_y, height, region.exposed_edges);
+            if (arena_model && kit->floor == SlbT_ARENA)
+                arena_floor_region(&region, floor, stl_x, stl_y);
+            if (den_model && kit->floor == SlbT_BEAST_DEN)
+                den_floor_region(&region, stl_x, stl_y);
+            if (spirit_model && kit->floor == SlbT_SPIRIT_CHAMBER)
+                spirit_floor_region(&region, floor, stl_x, stl_y);
+            if (tavern_model && kit->floor == SlbT_TAVERN)
+                tavern_floor_region(&region, floor, stl_x, stl_y);
+            if (casino_model && kit->floor == SlbT_CASINO)
+                casino_floor_region(&region, floor, stl_x, stl_y);
         }
         else if ((region.layer = standard_floor_texture(stl_x, stl_y, revealed)) != WallTextureNone)
-            region.team_colour = mesh_team_colour(slabmap_owner(get_slabmap_for_subtile(stl_x, stl_y)));
+        {
+            region.team_colour = mesh_team_colour(slabmap_owner(floor));
+            if (corridor_floor_atlas && floor->kind == SlbT_CLAIMED)
+                corridor_floor_region(&region, stl_x, stl_y);
+            else if (corridor_floor_atlas)
+                region.layer = WallTextureStandardFloorA;
+        }
         else if (render_ground_surfaces && revealed)
         {
             const SlabKind kind = get_slabmap_for_subtile(stl_x, stl_y)->kind;
@@ -5288,7 +5789,7 @@ static void draw_terrain_top(struct EngineCol *back, struct EngineCol *front, in
                 set_wall_texture(do_a_gpoly_gourad_tr(&underlay[0], &underlay[1], &underlay[2], texture, -1), region);
                 set_wall_texture(do_a_gpoly_gourad_bl(&underlay[2], &underlay[3], &underlay[0], texture, -1), region);
             }
-            else
+            else if (!draw_decor_floor(corners, stl_x, stl_y, height, region))
             {
                 set_wall_texture(do_a_gpoly_gourad_tr(corners[0], corners[1], corners[2], texture, -1), region);
                 set_wall_texture(do_a_gpoly_gourad_bl(corners[2], corners[3], corners[0], texture, -1), region);
@@ -5345,7 +5846,8 @@ static void draw_room_floor_underlay(const struct EngineCol *back, const struct 
         return;
     struct EngineCoord corners[4] = {back[0].cors[1], back[1].cors[1], front[1].cors[1], front[0].cors[1]};
     const struct WallTextureRegion region = {
-        .layer = terrain_variant_key(x, y, WallFaceCount + 1) & 1u ? WallTextureStandardFloorB : WallTextureStandardFloorA,
+        .layer = !corridor_floor_atlas && (terrain_variant_key(x, y, WallFaceCount + 1) & 1u)
+            ? WallTextureStandardFloorB : WallTextureStandardFloorA,
         .column = x % STL_PER_SLB, .row = y % STL_PER_SLB,
     };
     const unsigned short texture = engine_remap_texture_blocks(x, y, 0);
@@ -5504,20 +6006,50 @@ static void draw_wall_face(enum WallTextureLayer layer, struct EngineCol *first,
     unsigned char team_colour = 0;
     const struct RoomTerrainKit *kit = render_treasury || render_lair_and_pen || render_work_rooms || render_extra_rooms || render_nexus_rooms
         ? room_kit_wall_face(stl_x, stl_y, side) : NULL;
+    // Watch wall panels stand only 18 units in front of the face, so the
+    // masonry behind a guard post is drawn flat, without relief or connectors.
+    const TbBool flat_backing = kit != NULL && ((guardpost_model && kit->floor == SlbT_GUARDPOST)
+        || (alchemy_model && kit->floor == SlbT_ALCHEMY_AREA)
+        || (arena_model && kit->floor == SlbT_ARENA)
+        || (den_model && kit->floor == SlbT_BEAST_DEN)
+        || (spirit_model && kit->floor == SlbT_SPIRIT_CHAMBER)
+        || (tavern_model && kit->floor == SlbT_TAVERN)
+        || (casino_model && kit->floor == SlbT_CASINO));
+    // Freestanding panels use the corridor masonry as backing.
+    if (kit != NULL && ((nexus_treasury && kit->floor == SlbT_TREASURE)
+        || (nexus_hatchery && kit->floor == SlbT_GARDEN)
+        || (graveyard_model && kit->floor == SlbT_GRAVEYARD)
+        || (barracks_model && kit->floor == SlbT_BARRACKS)
+        || (guardpost_model && kit->floor == SlbT_GUARDPOST)
+        || (alchemy_model && kit->floor == SlbT_ALCHEMY_AREA)
+        || (arena_model && kit->floor == SlbT_ARENA)
+        || (den_model && kit->floor == SlbT_BEAST_DEN)
+        || (spirit_model && kit->floor == SlbT_SPIRIT_CHAMBER)
+        || (tavern_model && kit->floor == SlbT_TAVERN)
+        || (casino_model && kit->floor == SlbT_CASINO)
+        || (temple_model && kit->floor == SlbT_TEMPLE)
+        || (kit->floor == SlbT_SCAVENGER)
+        || (workshop_model && kit->floor == SlbT_WORKSHOP)
+        || (chamber_model && kit->floor == SlbT_TORTURE)
+        || (prison_model && kit->floor == SlbT_PRISON)
+        || (training_model && kit->floor == SlbT_TRAINING)
+        || (library_model && kit->floor == SlbT_LIBRARY)
+        || (lair_decor && kit->floor == SlbT_LAIR)))
+        kit = NULL;
     const unsigned int variant = kit == NULL ? 0 : terrain_variant_key(stl_x, stl_y, side + 23) % kit->wall_variants;
     const TbBool work_room = kit != NULL && kit->profiles == NULL;
     if (kit != NULL && !work_room)
         layer = kit->wall_layer + variant;
     if (kit != NULL || layer == WallTextureStandardSide || layer == WallTextureReinforcedSide)
         team_colour = mesh_team_colour(slabmap_owner(get_slabmap_for_subtile(stl_x, stl_y)));
-    if (layer == WallTextureStandardSide && standard_wall_variants_loaded)
+    if (layer == WallTextureStandardSide && standard_wall_variants_loaded && !flat_backing)
     {
         const unsigned char *ends = wall_face_ends[side];
         connectors = ((connector_corners >> ends[0]) & 1) | (((connector_corners >> ends[1]) & 1) << 1);
         layer = standard_wall_variant(stl_x, stl_y, side);
     }
     enum WallTextureLayer facing = layer;
-    if ((render_ground_surfaces || render_lair_and_pen || render_nexus_rooms) && layer == WallTextureNone && height == 0
+    if ((render_ground_surfaces || render_lair_and_pen || render_nexus_rooms || arena_model) && layer == WallTextureNone && height == 0
         && map_block_revealed(get_map_block_at(stl_x, stl_y), my_player_number))
     {
         const SlabKind kind = get_slabmap_for_subtile(stl_x, stl_y)->kind;
@@ -5525,6 +6057,12 @@ static void draw_wall_face(enum WallTextureLayer layer, struct EngineCol *first,
             facing = WallTextureEarthSide;
         else if (render_lair_and_pen && kind == SlbT_GARDEN)
             facing = WallTexturePenFloorEdge;
+        else if (arena_model && kind == SlbT_ARENA)
+        {
+            // The rim's face above the pit continues the pit masonry.
+            facing = WallTextureArenaFloor;
+            team_colour = 128 | 64;
+        }
         else if (render_nexus_rooms && kind == SlbT_ARENA)
             facing = WallTextureReinforcedSide;
         else if (render_ground_surfaces && kind == SlbT_CLAIMED && (render_blood || render_toxic))
@@ -5548,6 +6086,17 @@ static void draw_wall_face(enum WallTextureLayer layer, struct EngineCol *first,
         .layer = facing, .column = segment, .row = texture_row,
         .connectors = connectors, .team_colour = team_colour,
     };
+    if (flat_backing)
+    {
+        if (lens_mode != 0)
+            draw_perspective_quad(corners, texture, shade, region, 0);
+        else
+        {
+            set_wall_texture(do_a_gpoly_gourad_tr(corners[0], corners[1], corners[2], texture, shade), region);
+            set_wall_texture(do_a_gpoly_gourad_bl(corners[2], corners[3], corners[0], texture, shade), region);
+        }
+        return;
+    }
     if ((render_authored_walls || work_room || obsidian) && height >= 1 && height <= WallMeshBands
         && draw_authored_wall_panel(corners, region, texture, shade, side, height, kit, variant, obsidian))
     {
@@ -8271,6 +8820,7 @@ void draw_view(struct Camera *cam, unsigned char a2)
     long z = cam->mappos.z.val;
 
     getpoly = poly_pool;
+    detailed_creature_faces = 0;
     memset(buckets, 0, sizeof(buckets));
     // only visible in dungeon view
     const TbBool show_cursor_boxes = (lens_mode == 0);
@@ -8321,6 +8871,10 @@ void draw_view(struct Camera *cam, unsigned char a2)
     find_gamut();
     fiddle_gamut(xcell, ycell + (cells_away+1));
 
+    corridor_lights.count = 0;
+    corridor_lights.mist_count = 0;
+    // Follow game speed and pause. One nominal second is 20 simulation turns.
+    corridor_lights.kit_time = (get_gameturn() + interpolate_time) * .05f;
     render_wall_materials = RendererGetActiveType() == RENDERER_OPENGL;
     render_ground_surfaces = render_wall_materials && WorldViewRenderer_HasTerrainMaterial(WallTextureWaterFoam);
     render_wall_meshes = render_wall_materials && load_wall_mesh_profiles();
@@ -8343,7 +8897,24 @@ void draw_view(struct Camera *cam, unsigned char a2)
     render_work_rooms = false;
     render_extra_rooms = false;
     render_bridge_meshes = false;
+    nexus_bridges = false;
     archives_decor_layer = 0;
+    graveyard_model = NULL;
+    barracks_model = NULL;
+    guardpost_model = NULL;
+    alchemy_model = NULL;
+    arena_model = NULL;
+    den_model = NULL;
+    spirit_model = NULL;
+    tavern_model = NULL;
+    casino_model = NULL;
+    temple_model = NULL;
+    scavenger_model = NULL;
+    workshop_model = NULL;
+    chamber_model = NULL;
+    prison_model = NULL;
+    training_model = NULL;
+    library_model = NULL;
     render_casino = false;
     if (render_wall_materials)
         queue_room_meshes();
@@ -8365,6 +8936,7 @@ void draw_view(struct Camera *cam, unsigned char a2)
 static void clear_fast_bucket_list(void)
 {
     getpoly = poly_pool;
+    detailed_creature_faces = 0;
     memset(buckets, 0, sizeof(buckets));
 }
 
@@ -10408,6 +10980,8 @@ static struct {
     struct WallTorchFace face[WallTorchMaxFaces];
 } wall_torch;
 
+static struct PropMeshPart corridor_lamp;
+
 static TbBool load_wall_torch(void)
 {
     static TbBool checked;
@@ -10415,7 +10989,7 @@ static TbBool load_wall_torch(void)
         return wall_torch.faces != 0;
     checked = true;
     const char *path = prepare_file_path(FGrp_FxData, "walltorch.dat");
-    unsigned char data[14 + MeshVertexBytes * WallTorchMaxVertices + MeshFaceBytes * WallTorchMaxFaces];
+    static unsigned char data[14 + MeshVertexBytes * WallTorchMaxVertices + MeshFaceBytes * WallTorchMaxFaces];
     const long length = LbFileLoadAtMax(path, data, sizeof(data));
     if (length == LbLoadAtMax_Missing)
         return false;
@@ -10458,10 +11032,17 @@ static TbBool load_wall_torch(void)
                 }
                 face->shade = next[6];
             }
+            if (corridor_floor_atlas)
+            {
+                corridor_lamp.vertices = vertices;
+                corridor_lamp.faces = faces;
+                corridor_lamp.vertex_data = data + 14;
+                corridor_lamp.face_data = data + 14 + MeshVertexBytes * vertices;
+            }
             wall_torch.vertices = vertices;
             wall_torch.faces = faces;
             wall_torch.flame_forward = flame_forward;
-            SYNCLOG("Loaded Walltorch.blend mesh with %u triangles", faces);
+            SYNCLOG("Loaded wall light mesh with %u triangles", faces);
             return true;
         }
     }
@@ -10631,7 +11212,7 @@ static TbBool load_authored_wall_panels(void)
             }
         }
         if (ready)
-            SYNCLOG("Loaded %u authored WFTO wall variants and the Standard connector mesh", WallPanelVariants);
+            SYNCLOG("Loaded %u authored wall variants and the Standard connector mesh", WallPanelVariants);
     }
     return ready;
 }
@@ -10812,6 +11393,28 @@ enum TreasuryPart {
 };
 static struct PropMeshPart treasury_model[TreasuryPartCount];
 
+enum VaultPart {
+    VaultBag, VaultBars, VaultChest, VaultFloor, VaultBorder, VaultPlinth,
+    VaultPanel, VaultWheel, VaultPier, VaultScales, VaultPartCount,
+};
+static struct PropMeshPart vault_model[VaultPartCount];
+
+static TbBool load_nexus_treasury(void)
+{
+    static unsigned char data[512 * 1024];
+    if (!heart_kit || !LbFileExists(prepare_file_path(FGrp_FxData, "treasury-pbr.ktx2"))
+        || !load_prop_parts("nexus-treasury.dat", "KNTRES02", data, sizeof(data),
+        vault_model, VaultPartCount, 0, NULL))
+        return false;
+    for (int i = 0; i < VaultPartCount; ++i)
+        if (!vault_model[i].faces || vault_model[i].frames)
+            return false;
+    SYNCLOG("Loaded Nexus treasury with five hoard tiers");
+    return true;
+}
+
+static const struct PropMeshPart *roost_model;
+
 static const struct PropMeshPart *lair_pen_model;
 
 static TbBool load_treasury(void)
@@ -10821,6 +11424,12 @@ static TbBool load_treasury(void)
         return ready;
     checked = true;
     static unsigned char data[128 * 1024];
+    nexus_treasury = load_nexus_treasury();
+    if (nexus_treasury)
+    {
+        ready = true;
+        return ready;
+    }
     ready = load_static_room_kit("treasury.dat", "KNWTRES1", data, sizeof(data), treasury_model,
         TreasuryPartCount, treasury_wall_profiles, sizeof(treasury_wall_profiles));
     if (ready)
@@ -10946,8 +11555,8 @@ static ptrdiff_t prop_triangle_budget(void)
         : (ptrdiff_t)sizeof(struct BucketKindPropTriangle);
 }
 
-static TbBool queue_scaled_room_prop(const struct PropMeshPart *part, enum WallTextureLayer material,
-    int x, int y, int z, unsigned int rotation, float width_scale, float depth_scale, float height_scale)
+static TbBool queue_scaled_prop_tinted(const struct PropMeshPart *part, enum WallTextureLayer material,
+    int x, int y, int z, unsigned int rotation, float width_scale, float depth_scale, float height_scale, unsigned char team)
 {
     if (poly_pool_end - getpoly < part->faces * prop_triangle_budget()
         + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
@@ -10963,8 +11572,14 @@ static TbBool queue_scaled_room_prop(const struct PropMeshPart *part, enum WallT
             z + lroundf((int16_t)mesh_word(vertex + 4) * height_scale));
     }
     const int light = get_subtile_lightness(&game.lish, coord_subtile(x), coord_subtile(y));
-    queue_prop_faces(part, projected_props, material, clamp(light + 1600, 5000, 12800), -3, 0);
+    queue_prop_faces(part, projected_props, material, clamp(light + 1600, 5000, 12800), -3, team);
     return true;
+}
+
+static TbBool queue_scaled_room_prop(const struct PropMeshPart *part, enum WallTextureLayer material,
+    int x, int y, int z, unsigned int rotation, float width_scale, float depth_scale, float height_scale)
+{
+    return queue_scaled_prop_tinted(part, material, x, y, z, rotation, width_scale, depth_scale, height_scale, 0);
 }
 
 static TbBool queue_static_room_prop(const struct PropMeshPart *part, enum WallTextureLayer material,
@@ -10973,8 +11588,54 @@ static TbBool queue_static_room_prop(const struct PropMeshPart *part, enum WallT
     return queue_scaled_room_prop(part, material, x, y, z, rotation, width_scale, width_scale, height_scale);
 }
 
+static void queue_corridor_sign(int x, int y, int side)
+{
+    static unsigned char data[16384];
+    static struct PropMeshPart post;
+    static TbBool checked, ready;
+    if (!checked)
+    {
+        checked = true;
+        ready = load_prop_parts("corridor-sign.dat", "KNCFLAG1", data, sizeof(data), &post, 1, 0, NULL);
+        if (ready)
+            SYNCLOG("Loaded corridor threshold sign");
+    }
+    if (!ready)
+        return;
+    // A pennant extends along the threshold, never through the wall.
+    const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+    // Follow the perimeter clockwise, avoiding two signs sharing a corner.
+    static const unsigned int rotations[4] = {0, 2, 3, 1};
+    const int wx = subtile_coord_center(x) + (dx + dy) * COORD_PER_STL;
+    const int wy = subtile_coord_center(y) + (dy - dx) * COORD_PER_STL;
+    queue_static_room_prop(&post, WallTexturePanelConnector, wx, wy,
+        get_map_floor_height(get_map_block_at(x, y)), rotations[side], .90f, .94f);
+}
+
 enum { BridgeShapes = 6, BridgeMaterials = 2 };
 static struct PropMeshPart bridge_parts[BridgeMaterials * BridgeShapes];
+// Keeper Nexus bridges: six fitting shapes per material, then an oak and a basalt deck.
+enum { NexusBridgeDecks = BridgeMaterials * BridgeShapes, NexusBridgeParts = NexusBridgeDecks + BridgeMaterials };
+static struct PropMeshPart nexus_bridge_parts[NexusBridgeParts];
+static void project_fixture_light(int x, int y, int z, int dx, int dy, float radius, float intensity);
+
+static TbBool load_nexus_bridges(void)
+{
+    static TbBool checked, ready;
+    static unsigned char data[768 * 1024];
+    if (!checked)
+    {
+        checked = true;
+        ready = dungeon_heart_has_braziers() && LbFileExists(prepare_file_path(FGrp_FxData, "bridges-pbr.ktx2"))
+            && load_prop_parts("nexus-bridges.dat", "KNBRDG01", data, sizeof(data),
+                nexus_bridge_parts, NexusBridgeParts, 0, NULL);
+        for (int i = 0; ready && i < NexusBridgeParts; ++i)
+            ready = nexus_bridge_parts[i].faces != 0 && nexus_bridge_parts[i].frames == 0;
+        if (ready)
+            SYNCLOG("Loaded Nexus oak and basalt bridge kits");
+    }
+    return ready;
+}
 
 static TbBool load_bridge_kits(void)
 {
@@ -11067,6 +11728,7 @@ static TbBool queue_bridge_slab(int x, int y, enum WallTextureLayer liquid)
     }
     // Interior, west edge, northwest corner, north-south crossing, east-facing end, isolated slab.
     static const unsigned char shape_edges[BridgeShapes] = {0, 4, 5, 12, 7, 15};
+    const unsigned int original_edges = edges;
     const int stone = liquid == WallTextureLava || liquid == WallTextureToxic;
     const enum WallTextureLayer material = stone ? WallTextureBridgeStoneMesh : WallTextureBridgeWoodMesh;
     for (unsigned int rotation = 0; rotation < WallFaceCount; ++rotation)
@@ -11075,6 +11737,27 @@ static TbBool queue_bridge_slab(int x, int y, enum WallTextureLayer liquid)
         {
             if (edges != shape_edges[shape])
                 continue;
+            if (nexus_bridges)
+            {
+                // Deck bits: 64 marks the deck, 16 and 32 pick the plain, edge or junction surface.
+                const unsigned char team = mesh_team_colour(slabmap_owner(get_slabmap_block(sx, sy))) | 128;
+                const unsigned char surface = shape == 0 ? 2 : shape == 3 ? 0 : 1;
+                const int wx = subtile_coord_center(cx), wy = subtile_coord_center(cy);
+                const TbBool drawn = queue_scaled_prop_tinted(&nexus_bridge_parts[NexusBridgeDecks + stone], material,
+                    wx, wy, z, rotation, 1.f, 1.f, 1.f, team | 64 | (surface << 4))
+                    && queue_scaled_prop_tinted(&nexus_bridge_parts[stone * BridgeShapes + shape], material,
+                    wx, wy, z, rotation, 1.f, 1.f, 1.f, team);
+                *state = drawn ? BridgeDrawn : BridgeFallback;
+                if (drawn)
+                {
+                    // Lanterns light the oak rails. Vents glow below the basalt parapets.
+                    for (int side = 0; side < WallFaceCount; ++side)
+                        if (original_edges & (1u << side))
+                            project_fixture_light(wx + 300 * wall_neighbor[side][0], wy + 300 * wall_neighbor[side][1],
+                                z + (stone ? 40 : 180), 0, 0, stone ? 1.2f : 1.45f, stone ? .5f : .62f);
+                }
+                return drawn;
+            }
             const TbBool drawn = queue_static_room_prop(&bridge_parts[stone * BridgeShapes + shape], material,
                 subtile_coord_center(cx), subtile_coord_center(cy), z, rotation, 1.f, 1.f);
             *state = drawn ? BridgeDrawn : BridgeFallback;
@@ -11096,6 +11779,16 @@ static void draw_authored_wall_connector(int x, int y, int height)
         0, 1.f, (height - 1) / (float)WallMeshBands);
 }
 
+// Bit 4 selects the vault atlas. Paving uses the low nibble for nearby
+// walls instead of heraldry, and bit 6 when a plinth is present.
+enum { VaultFinish = 16, VaultPaving = 32, VaultOccupied = 64 };
+static TbBool queue_vault_piece(enum VaultPart part, int x, int y, int z, unsigned int rotation,
+    float scale, float height, unsigned char team)
+{
+    return queue_scaled_prop_tinted(&vault_model[part], WallTextureHeartSteps, x, y, z,
+        rotation, scale, scale, height, team | VaultFinish);
+}
+
 static TbBool queue_treasury_prop(enum TreasuryPart piece, int x, int y, int z, unsigned int rotation,
     float width_scale, float height_scale)
 {
@@ -11115,8 +11808,151 @@ static TbBool queue_lair_pen_prop(enum LairPenPart piece, int x, int y, int z, u
     return queue_static_room_prop(&lair_pen_model[piece], materials[piece], x, y, z, rotation, width_scale, height_scale);
 }
 
+static void queue_roost_piece(enum RoostPart part, int x, int y, int z, unsigned int rotation,
+    float scale, float height, unsigned char team)
+{
+    // The low nibble carries ownership. The upper bits select timber and lamp falloff.
+    const unsigned char flags = 128 | (part == RoostWall ? 64 : 0);
+    queue_scaled_prop_tinted(&roost_model[part], WallTextureHeartSteps, x, y, z,
+        rotation, scale, scale, height, team | flags);
+}
+
+static void queue_lair_decor(enum LairDecorPart part, int x, int y, int z, unsigned int rotation,
+    float scale, float height, unsigned char team)
+{
+    const unsigned char flags = 32 | (part == LairAlcove || part == LairCurtain ? 64 : 0);
+    queue_scaled_prop_tinted(&lair_decor[part], WallTextureHeartSteps, x, y, z,
+        rotation, scale, scale, height, team | flags);
+}
+
+static void queue_room_spark(int x, int y, int z, float radius, float seed, float age, int style);
+
+static void queue_temple_incense(int x, int y, int z, int rotation)
+{
+    const int dx[4] = {-44,0,44,0}, dy[4] = {0,-44,0,44};
+    const float time = corridor_lights.kit_time;
+    for (int i=0; i<12; ++i)
+    {
+        const float age = fmodf(.51f*time+i/12.f,1.f);
+        const float angle = 7.f*age - 2.3f*time + x*.021f;
+        queue_room_spark(x+dx[rotation]+lroundf(45*age*sinf(angle)),
+            y+dy[rotation]+lroundf(27*age*cosf(angle)),z+391+lroundf(age*354),
+            .086f+.231f*age,angle,age,6);
+    }
+}
+
+static void queue_graveyard_prop(enum GraveyardPart part, int x, int y, int z,
+    unsigned int rotation, float depth, float height, unsigned char team)
+{
+    queue_scaled_prop_tinted(&graveyard_model[part], WallTextureCryptBones, x, y, z,
+        rotation, 1.f, depth, height, team | 128);
+}
+
+static void queue_barracks_prop(enum BarracksPart part, int x, int y, int z,
+    unsigned int rotation, float depth, float height, unsigned char team)
+{
+    queue_scaled_prop_tinted(&barracks_model[part], WallTextureGarrisonDecor, x, y, z,
+        rotation, 1.f, depth, height, team | 128);
+}
+
+static void queue_temple_prop(enum TemplePart part, int x, int y, int z,
+    unsigned int rotation, float depth, float height, unsigned char team)
+{
+    queue_scaled_prop_tinted(&temple_model[part], WallTextureSanctuaryProps, x, y, z,
+        rotation, 1.f, depth, height, team | 128);
+}
+
+static void queue_scavenger_prop(enum ScavengerPart part, int x, int y, int z,
+    unsigned int rotation, float depth, float height, unsigned char team)
+{
+    const unsigned char flags = part == ScavengerWall ? 16 : part == ScavengerBasin ? 32 : 0;
+    queue_scaled_prop_tinted(&scavenger_model[part], WallTextureBarracksRack, x, y, z,
+        rotation, 1.f, depth, height, team | 128 | flags);
+}
+
+static TbBool queue_workshop_prop(enum WorkshopPart part, int x, int y, int z,
+    unsigned int rotation, float height, unsigned char team)
+{
+    const unsigned char flags = part == WorkshopFirebox ? 16 : part == WorkshopForge ? 32 : 0;
+    return queue_scaled_prop_tinted(&workshop_model[part], WallTextureFoundryAnvil, x, y, z,
+        rotation, 1.f, 1.f, height, team | 128 | flags);
+}
+
+static TbBool queue_chamber_prop(enum ChamberPart part, int x, int y, int z,
+    unsigned int rotation, float height, unsigned char team)
+{
+    const unsigned char flags = part == ChamberLamp ? 16 : part == ChamberCoals ? 32 : 0;
+    return queue_scaled_prop_tinted(&chamber_model[part], WallTextureTortureConnector, x, y, z,
+        rotation, 1.f, 1.f, height, team | 128 | flags);
+}
+
+static TbBool queue_prison_prop(enum PrisonPart part, int x, int y, int z,
+    unsigned int rotation, float height, unsigned char team)
+{
+    return queue_scaled_prop_tinted(&prison_model[part], WallTexturePrisonProps, x, y, z,
+        rotation, 1.f, 1.f, height, team | 128 | (part == PrisonLamp ? 16 : 0));
+}
+
+static TbBool queue_training_prop(enum TrainingPart part, int x, int y, int z,
+    unsigned int rotation, float height, unsigned char team)
+{
+    return queue_scaled_prop_tinted(&training_model[part], WallTextureBarracksDummy, x, y, z,
+        rotation, 1.f, 1.f, height, team | 128 | (part == TrainingLamp ? 16 : part == TrainingPanel ? 32 : 0));
+}
+
+static TbBool queue_library_prop(enum LibraryPart part, int x, int y, int z,
+    unsigned int rotation, float height, unsigned char team)
+{
+    const float scale = part == LibraryGlobe ? .94f : 1.f;
+    const unsigned char lamp = part == LibraryNiche ? 16 : part == LibraryDesk ? 32 : part == LibraryShelf ? 64 : 0;
+    return queue_scaled_prop_tinted(&library_model[part], WallTextureArchivesShelf, x, y, z,
+        rotation, scale, scale, height, team | 128 | lamp);
+}
+
 static void queue_room_kit_support(const struct RoomTerrainKit *kit, TbBool pillar, int x, int y, int z, int height)
 {
+    if (graveyard_model && kit->floor == SlbT_GRAVEYARD)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x),coord_subtile(y));
+        queue_graveyard_prop(GraveyardPier,x,y,z,0,1.f,height/(4.f*COORD_PER_STL),mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (barracks_model && kit->floor == SlbT_BARRACKS)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_barracks_prop(BarracksPier,x,y,z,0,1.f,min(1.f,height/(4.f*COORD_PER_STL)),mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (temple_model && kit->floor == SlbT_TEMPLE)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_temple_prop(TemplePier,x,y,z,0,1.f,min(1.f,height/(4.f*COORD_PER_STL)),mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (kit->floor == SlbT_SCAVENGER)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_scavenger_prop(ScavengerPier,x,y,z,0,1.f,height/(4.f*COORD_PER_STL),mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (workshop_model && kit->floor == SlbT_WORKSHOP)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_workshop_prop(WorkshopPier, x, y, z, 0, height / (4.f*COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (chamber_model && kit->floor == SlbT_TORTURE)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_chamber_prop(ChamberPier, x, y, z, 0, height / (4.f*COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (prison_model && kit->floor == SlbT_PRISON)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_prison_prop(PrisonPier, x, y, z, 0, height / (4.f * COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
     if (kit->extra_theme != 0)
     {
         const int theme = kit->extra_theme - 1;
@@ -11133,6 +11969,18 @@ static void queue_room_kit_support(const struct RoomTerrainKit *kit, TbBool pill
                 x, y, z, 0, scale, height / extra_connector_height[theme]);
         return;
     }
+    if (training_model && kit->floor == SlbT_TRAINING)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_training_prop(TrainingPier, x, y, z, 0, height / (4.f * COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (library_model && kit->floor == SlbT_LIBRARY)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_library_prop(LibraryPier, x, y, z, 0, height / (4.f * COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
     if (kit->profiles == NULL)
     {
         static const float panel_height[] = {809.f, 801.f, 923.f};
@@ -11145,8 +11993,25 @@ static void queue_room_kit_support(const struct RoomTerrainKit *kit, TbBool pill
     }
     if (kit->floor == SlbT_TREASURE)
     {
+        if (nexus_treasury)
+        {
+            queue_vault_piece(VaultPier, x, y, z, 0, 1.f, height / (4.f * COORD_PER_STL), 0);
+            return;
+        }
         const float scale = height / 813.f;
         queue_treasury_prop(TreasuryConnector, x, y, z, 0, pillar ? 1.34f : 1.f, pillar ? scale : min(scale, 1.f));
+        return;
+    }
+    if (lair_decor && kit->floor == SlbT_LAIR)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_lair_decor(LairJamb, x, y, z, 0, 1.f, height / (4.f * COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
+        return;
+    }
+    if (nexus_hatchery && kit->floor == SlbT_GARDEN)
+    {
+        const struct SlabMap *slab = get_slabmap_for_subtile(coord_subtile(x), coord_subtile(y));
+        queue_roost_piece(RoostPier, x, y, z, 0, 1.f, height / (4.f * COORD_PER_STL), mesh_team_colour(slabmap_owner(slab)));
         return;
     }
     const enum LairPenPart piece = kit->floor == SlbT_LAIR ? (pillar ? LairSupport : LairConnector) : PenConnector;
@@ -11179,6 +12044,69 @@ static int room_kit_boundary_wall_height(const struct RoomTerrainKit *kit, int x
 }
 
 static const unsigned char room_wall_prop_rotation[WallFaceCount] = {0, 2, 3, 1};
+
+static void queue_lair_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount],
+    unsigned char edges, unsigned char team)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        if (!(edges & (1u << side)))
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const unsigned int rotation = room_wall_prop_rotation[side];
+        if (!(layout->walls & (1u << side)))
+        {
+            queue_lair_decor(LairBorder, wx+dx*341, wy+dy*341, z, rotation, 1.f, 1.f, team);
+            continue;
+        }
+        const TbBool table = layout->part == LairTable && layout->side == side;
+        if (table)
+            queue_lair_decor(LairTable, wx+layout->x, wy+layout->y, z, rotation, layout->scale, .86f, team);
+        if ((lens_mode == 0 && settings.video_cluedo_mode) || walls[side]*COORD_PER_STL <= z)
+            continue;
+        const float height = (walls[side]*COORD_PER_STL-z) / (4.f*COORD_PER_STL);
+        queue_lair_decor(table ? LairCurtain : LairAlcove, wx+dx*368, wy+dy*368,
+            z, rotation, 1.f, height, team);
+    }
+}
+
+static void queue_roost_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount],
+    unsigned char edges, unsigned char team)
+{
+    const TbBool cutaway = lens_mode == 0 && settings.video_cluedo_mode;
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        if (!(edges & (1u << side)))
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const unsigned int rotation = room_wall_prop_rotation[side];
+        const struct Map *edge = get_map_block_at(x+dx, y+dy);
+        const int board = floor_height_table[rendered_column_mask(edge, get_map_column(edge), x+dx, y+dy, false)];
+        const int rise = board * COORD_PER_STL;
+        if (layout->walls & (1u << side))
+        {
+            // The visible height already includes cutaway. Keep the shelves and
+            // their ladder together on the remaining wall.
+            if (walls[side] <= board)
+                continue;
+            const float scale = (walls[side]-board) / 4.f;
+            const int px = wx+dx*352, py = wy+dy*352;
+            queue_roost_piece(RoostWall, px, py, rise, rotation, 1.f, scale, team);
+            if (layout->part == RoostLadder && side == layout->side)
+                queue_roost_piece(RoostLadder, px, py, rise, rotation, 1.f, scale, team);
+        }
+        else
+            queue_roost_piece(RoostDrain, wx+dx*329, wy+dy*329, rise, rotation, 1.f, 1.f, team);
+    }
+    if (layout->part != RoostPartCount && layout->part != RoostLadder)
+    {
+        const float height = layout->part == RoostCoop ? (cutaway ? .56f : .86f) : layout->scale;
+        queue_roost_piece(layout->part, wx+layout->x, wy+layout->y, z,
+            room_wall_prop_rotation[layout->side], layout->scale, height, team);
+    }
+}
 
 static void queue_pen_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount],
     unsigned char edges)
@@ -11218,6 +12146,123 @@ static void queue_pen_details(int x, int y, int wx, int wy, int z, const int wal
         }
         queue_lair_pen_prop(PenShelter, wx + 94 * wall_neighbor[side][0], wy + 94 * wall_neighbor[side][1],
             z, room_wall_prop_rotation[side], 0.58f, cutaway ? 0.52f : 0.72f);
+    }
+}
+
+static void project_fixture_light(int x, int y, int z, int dx, int dy, float radius, float intensity);
+
+// The gate is a passable doorway. Slide its grille aside as a creature
+// approaches, including a worker carrying a prisoner. No change to routing.
+static int prison_grille_slide(int wx, int wy)
+{
+    const int x = coord_subtile(wx), y = coord_subtile(wy);
+    float nearest = COORD_PER_STL;
+    for (int row = y-1; row <= y+1; ++row)
+    for (int col = x-1; col <= x+1; ++col)
+    {
+        ThingIndex i = get_mapwho_thing_index(get_map_block_at(col, row));
+        for (int guard = 0; i && guard < THINGS_COUNT; ++guard)
+        {
+            const struct Thing *thing = thing_get(i);
+            if (thing_is_invalid(thing))
+                break;
+            i = thing->next_on_mapblk;
+            if (thing->class_id != TCls_Creature)
+                continue;
+            const float dx = interpolate_synced(thing->previous_mappos.x.val, thing->mappos.x.val) - wx;
+            const float dy = interpolate_synced(thing->previous_mappos.y.val, thing->mappos.y.val) - wy;
+            nearest = fminf(nearest, fmaxf(fabsf(dx),fabsf(dy)));
+        }
+    }
+    const float f = clamp((COORD_PER_STL-nearest) / (COORD_PER_STL*.43f), 0.f, 1.f);
+    return lroundf(1.12f*COORD_PER_STL*f*f*(3.f-2.f*f));
+}
+
+static void queue_prison_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount],
+    unsigned char team)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+    const float cage_height = lens_mode == 0 && settings.video_cluedo_mode ? .36f : 1.f;
+    if (layout->part == PrisonPallet || layout->part == PrisonPail || layout->part == PrisonHatch)
+        queue_prison_prop(layout->part, wx+layout->x, wy+layout->y, z, 0, 1.f, team);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (!(layout->corners & (1u << i)))
+            continue;
+        const int dx = (i & 1) ? 1 : -1, dy = (i & 2) ? 1 : -1;
+        queue_prison_prop(PrisonCorner, wx+dx*COORD_PER_STL, wy+dy*COORD_PER_STL, z, 0, cage_height, team);
+    }
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const unsigned rotation = room_wall_prop_rotation[side];
+        if (layout->bars & (1u << side))
+        {
+            const int bx = wx+dx*COORD_PER_STL, by = wy+dy*COORD_PER_STL;
+            const TbBool gate = (layout->gates & (1u << side)) != 0;
+            queue_prison_prop(gate ? PrisonGate : PrisonBars, bx, by, z, rotation, cage_height, team);
+            if (gate)
+            {
+                const int gx = bx-72*dx, gy = by-72*dy;
+                const int slide = prison_grille_slide(gx, gy);
+                queue_prison_prop(PrisonDoor, gx-dy*slide, gy+dx*slide, z, rotation, cage_height, team);
+            }
+        }
+        if (!(layout->walls & (1u << side)) || walls[side]*COORD_PER_STL <= z)
+            continue;
+        const float height = (walls[side]*COORD_PER_STL-z) / (4.f*COORD_PER_STL);
+        const int along = subtile_slab(dx ? y : x);
+        const enum PrisonPart part = height <= .25f ? PrisonLowWall : along % 3 ? PrisonWindow : PrisonLamp;
+        if (queue_prison_prop(part, wx+dx*362, wy+dy*362, z, rotation,
+            part == PrisonLowWall ? 4.f*height : height, team) && part == PrisonLamp)
+            project_fixture_light(wx+dx*207, wy+dy*207, z+lroundf(505*height), 0, 0, 2.14f, .88f);
+    }
+}
+
+static void queue_training_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount],
+    unsigned char team)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)))
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const unsigned rotation = room_wall_prop_rotation[side];
+        if (layout->part == TrainingRack && layout->side == side)
+            queue_training_prop(TrainingRack, wx+dx*204, wy+dy*204, z, rotation, 1.f, team);
+        if (walls[side]*COORD_PER_STL <= z)
+            continue;
+        const float height = (walls[side]*COORD_PER_STL-z) / (4.f*COORD_PER_STL);
+        const int along = subtile_slab(dx ? y : x);
+        const enum TrainingPart part = height <= .25f ? TrainingLowRail : along % 2 ? TrainingLamp : TrainingPanel;
+        if (queue_training_prop(part, wx+dx*362, wy+dy*362, z, rotation,
+            part == TrainingLowRail ? 4.f*height : height, team) && part == TrainingLamp)
+            project_fixture_light(wx+dx*215, wy+dy*215, z+lroundf(551*height), 0, 0, 1.85f, .72f);
+    }
+}
+
+static void queue_library_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount],
+    unsigned char team)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+    if (layout->part == LibraryDesk || layout->part == LibraryGlobe)
+    {
+        if (queue_library_prop(layout->part, wx, wy, z, layout->side, 1.f, team) && layout->part == LibraryDesk)
+            project_fixture_light(wx + (layout->side ? 11 : -140), wy - (layout->side ? 140 : 11),
+                z+389, 0, 0, 1.54f, .64f);
+    }
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side]*COORD_PER_STL <= z)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]*COORD_PER_STL-z) / (4.f*COORD_PER_STL);
+        const int along = subtile_slab(dx ? y : x);
+        const enum LibraryPart part = height <= .25f ? LibraryLowShelf : along % 2 ? LibraryShelf : LibraryNiche;
+        if (queue_library_prop(part, wx+dx*362, wy+dy*362, z, room_wall_prop_rotation[side],
+            part == LibraryLowShelf ? 4.f*height : height, team) && part == LibraryNiche)
+            project_fixture_light(wx+dx*265, wy+dy*265, z+lroundf(401*height), 0, 0, 1.36f, .65f);
     }
 }
 
@@ -11280,6 +12325,265 @@ static TbBool room_centrepiece_slab(MapSlabCoord slb_x, MapSlabCoord slb_y)
 
 static TbBool queue_wfto_prop(enum WftoProp prop, const struct Coord3d *pos,
     int yaw, int pitch, float phase, float scale, unsigned char material_flags, float piglet_stride);
+
+static const struct CreatureMesh *creature_detail(const struct CreatureMesh *base, float pixels, unsigned int *quality);
+static float creature_pixels(const struct CreatureMesh *mesh, int x, int y, int z);
+
+/* Creature-specific torture devices. A Dark Mistress being broken is strapped to the rack
+ * (models/torture_table.knm); her kinky sessions use the round table (models/torture_machine.knm).
+ * Both devices are exported at 280 map units per metre, and her TortureDevice and KinkyDevice
+ * clips are authored in each device's frame, so she is drawn at the device's scale
+ * with the device's heading and origin. The Archer's conversion chair has its own
+ * matched scale and uses the normal torture station only. Other occupants use the shared device. */
+#define TORTURE_DEVICE_OCCUPANT_SCALE .74f
+// The shared device's surface above its base (144 model units at scale 1.48) plus its 21 unit lift.
+#define TORTURE_SHARED_SURFACE 234
+
+static const struct Thing *occupied_torture_station(const struct Thing *occupant)
+{
+    if (!thing_exists(occupant) || occupant->class_id != TCls_Creature
+        || !creature_is_being_tortured_including_kinky(occupant))
+        return NULL;
+    const struct CreatureControl *ctrl = creature_control_get_from_thing(occupant);
+    if (creature_control_invalid(ctrl) || ctrl->tortured.visual_state != CTVS_TortureInDevice)
+        return NULL;
+    const struct Thing *station = thing_get(ctrl->tortured.assigned_torturer);
+    if (!thing_exists(station) || station->class_id != TCls_Object || station->model != ObjMdl_Torturer
+        || station->torturer.belongs_to != occupant->index || !(station->rendering_flags & TRF_Invisible))
+        return NULL;
+    return station;
+}
+
+static TbBool is_avatar_actor(const struct Thing *thing)
+{
+    return thing_is_creature(thing) && strcasecmp(creature_code_name(thing->model), "AVATAR") == 0;
+}
+
+static const struct CreatureMesh *room_actor_model(const char *name)
+{
+    const struct CreatureMesh *mesh = creature_mesh_named(name);
+    return mesh && WorldViewRenderer_ModelMaterialLayer(mesh->texture) > 0 ? mesh : NULL;
+}
+
+static float avatar_station_turns(const struct Thing *occupant)
+{
+    const struct CreatureControl *ctrl = creature_control_get_from_thing(occupant);
+    const float elapsed = (float)get_gameturn() - ctrl->tortured.state_start_turn;
+    return max(0.f, interpolate_synced(elapsed-1.f, elapsed));
+}
+
+static const struct CreatureMesh *torture_device_for(const struct Thing *occupant)
+{
+    if (!render_wall_materials || !thing_exists(occupant) || occupant->class_id != TCls_Creature)
+        return NULL;
+    if (is_avatar_actor(occupant) && creature_is_being_tortured(occupant))
+        return room_actor_model("avatar_braced") ? room_actor_model("avatar_frame") : NULL;
+    const char *code = creature_code_name(occupant->model);
+    const TbBool archer = strcasecmp(code, "ARCHER") == 0;
+    if (!archer && strcasecmp(code, "DARK_MISTRESS") != 0)
+        return NULL;
+    const TbBool kinky = !creature_is_being_tortured(occupant);
+    if (archer && kinky)
+        return NULL;
+    const struct CreatureMesh *body = creature_mesh_for_model(occupant->model);
+    if (body == NULL || creature_mesh_find_clip(body, kinky ? "KinkyDevice" : "TortureDevice") < 0)
+        return NULL;
+    const struct CreatureMesh *device = creature_mesh_named(archer ? "archer_chair" : (kinky ? "torture_machine" : "torture_table"));
+    if (device == NULL || WorldViewRenderer_ModelMaterialLayer(device->texture) <= 0)
+        return NULL;
+    return device;
+}
+
+// A paired chair waits at frame zero until the lift arrives. Both rigs then
+// use the same simulation time, including during a pause or a skipped draw.
+static float device_phase(const struct CreatureMesh *mesh, int clip, unsigned int seed, float turns)
+{
+    if (turns < 0.f)
+        return creature_mesh_time_progress(mesh, clip, seed);
+    const struct CreatureMeshClip *c = &mesh->clip[clip];
+    const float frame = turns * c->fps / max(turns_per_second, 1);
+    return c->loop ? fmodf(frame / c->frames, 1.f) : min(1.f, frame / max(1, c->frames-1));
+}
+
+static TbBool queue_device_model(const struct CreatureMesh *base, int x, int y, int z, int yaw, unsigned int seed,
+    float turns)
+{
+    const int layer = WorldViewRenderer_ModelMaterialLayer(base->texture);
+    if (layer <= 0 || WALL_TEXTURE_MODEL_BASE + layer > UINT16_MAX)
+        return false;
+    unsigned int quality;
+    const struct CreatureMesh *mesh = creature_detail(base, creature_pixels(base, x, y, z), &quality);
+    if (mesh == NULL)
+        return false;
+    const int idle = creature_mesh_find_clip(mesh, "Idle");
+    static float posed[CreatureMeshMaxVertices][3];
+    creature_mesh_pose(mesh, idle < 0 ? 0 : idle, idle < 0 ? 0.f : device_phase(mesh, idle, seed, turns), posed);
+    const float angle = (yaw & ANGLE_MASK) * (float)(2.0 * M_PI / DEGREES_360);
+    const float sn = sinf(angle), cs = cosf(angle);
+    struct EngineCoord *projected = creature_projection;
+    for (unsigned int i = 0; i < mesh->vertices; ++i)
+    {
+        const float px = posed[i][0], py = posed[i][1];
+        projected[i] = project_mesh_point(x + lroundf(cs * px - sn * py), y + lroundf(sn * px + cs * py),
+            z + lroundf(posed[i][2]));
+    }
+    if (base->lod_count > 0 && mesh != &base->lods[base->lod_count - 1])
+        detailed_creature_faces += mesh->faces;
+    unsigned char *faces = creature_faces;
+    const float lx = 0.30f, ly = 0.42f, lz = 0.86f;
+    for (unsigned int i = 0; i < mesh->faces; ++i)
+    {
+        const unsigned char *src = mesh->face_data + i * 6;
+        unsigned char *dst = faces + i * MeshFaceBytes;
+        memcpy(dst, src, 6);
+        const float *a = posed[mesh_word(src)], *b = posed[mesh_word(src + 2)], *c = posed[mesh_word(src + 4)];
+        const float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const float vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const float len = sqrtf(nx * nx + ny * ny + nz * nz);
+        const float lambert = len > 1e-6f ? fabsf(nx * lx + ny * ly + nz * lz) / len : 1.f;
+        dst[6] = (unsigned char)lroundf(255.f * (0.42f + 0.58f * lambert));
+    }
+    const int light = get_subtile_lightness(&game.lish, coord_subtile(x), coord_subtile(y));
+    const int shade = clamp(light + 2400, 6000, 14000);
+    const enum WallTextureLayer material = (enum WallTextureLayer)(WALL_TEXTURE_MODEL_BASE + layer);
+    struct PropMeshPart part = {mesh->vertices, mesh->faces, 0, mesh->vertex_data, faces, NULL};
+    if (strcmp(base->texture, "avatar_frame.png") == 0)
+    {
+        // Rune faces end each LOD and sample the reserved bottom-right swatches.
+        // The enamel and timber use the ordinary room light.
+        while (part.faces > 0)
+        {
+            const unsigned char *face = faces + (part.faces - 1) * MeshFaceBytes;
+            const unsigned char *uv = mesh->vertex_data + 10 * mesh_word(face) + 6;
+            if (mesh_word(uv) < 64250 || mesh_word(uv + 2) < 65100)
+                break;
+            --part.faces;
+        }
+        const unsigned int ordinary = part.faces;
+        queue_prop_faces(&part, projected, material, shade, 0, 0);
+        part.faces = mesh->faces - ordinary;
+        part.face_data = faces + ordinary * MeshFaceBytes;
+        const float phase = device_phase(mesh, 0, seed, turns);
+        const float pulse = .82f + .18f * cosf(phase * 8.f * (float)M_PI);
+        const unsigned char emission = 1 + (unsigned char)(pulse * 12.f * min(1.f, phase * 1.45f));
+        queue_prop_faces(&part, projected, material, shade, 0, emission);
+    }
+    else
+        queue_prop_faces(&part, projected, material, shade, 0, 0);
+    return true;
+}
+
+// A lift is keyed to the native assignment. Derive both transforms from the
+// same game turn so pausing, camera cuts and returning to the room stay in sync.
+struct ChamberLift {
+    int deck;
+    int suspension;
+    TbBool device;
+    float seated;
+    float cycle_turns;
+};
+
+static float chamber_ease(float t)
+{
+    t = clamp(t, 0.f, 1.f);
+    return t*t*(3.f-2.f*t);
+}
+
+static struct ChamberLift chamber_lift(const struct Thing *station)
+{
+    struct ChamberLift lift = {0};
+    if (!thing_exists(station) || station->model != ObjMdl_Torturer || !(station->rendering_flags & TRF_Invisible)
+        || !station->torturer.belongs_to)
+        return lift;
+    const struct Thing *occupant = thing_get(station->torturer.belongs_to);
+    if (!thing_exists(occupant) || occupant->class_id != TCls_Creature || !creature_is_being_tortured_including_kinky(occupant))
+        return lift;
+    const struct CreatureControl *ctrl = creature_control_get_from_thing(occupant);
+    if (ctrl->tortured.assigned_torturer != station->index || ctrl->tortured.visual_state != CTVS_TortureInDevice)
+        return lift;
+    const float elapsed = get_gameturn() - ctrl->tortured.state_start_turn;
+    const float t = interpolate_synced(elapsed-1.f, elapsed);
+    const float down = chamber_ease((t-9.f)/17.f);
+    const float up = chamber_ease((t-30.f)/32.f);
+    lift.deck = lroundf(-816.f*(down-up));
+    lift.device = t >= 29.f;
+    lift.seated = up;
+    lift.cycle_turns = max(0.f, t - 62.f);
+    // Clear the hatch before it falls, then settle onto the temporary
+    // model's centre surface, 144 model units above its base at scale 1.48.
+    lift.suspension = lroundf(291.f*chamber_ease(t/10.f) - 57.f*chamber_ease((t-56.f)/10.f));
+    return lift;
+}
+
+// A reserved station can still be across the room. Keep the walking cycle
+// until arrival and show the mounted whip only when its axle is in place.
+static int torture_transition_clip(const struct CreatureMesh *mesh, const struct Thing *station, int clip)
+{
+    const char *name = mesh->clip[clip].name;
+    int alternate = -1;
+    if (station == NULL)
+    {
+        if (strcasecmp(name, "Walk") == 0 || strcasecmp(name, "Run") == 0)
+            alternate = creature_mesh_find_clip(mesh, "UnarmedWalk");
+        else if (strcasecmp(name, "Torture") != 0)
+            alternate = creature_mesh_find_clip(mesh, "UnarmedIdle");
+    }
+    else if (chamber_model && strcasecmp(name, "KinkyDevice") == 0)
+    {
+        const struct ChamberLift lift = chamber_lift(station);
+        if (!lift.device || lift.deck != 0 || lift.suspension != TORTURE_SHARED_SURFACE)
+            alternate = creature_mesh_find_clip(mesh, "KinkyLift");
+    }
+    // All alternates use the same normalized phase. Older packs have none.
+    return alternate < 0 ? clip : alternate;
+}
+
+static void queue_chamber_details(int x, int y, int wx, int wy, int z, const int walls[WallFaceCount], unsigned char team)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+    const struct Thing *station = find_base_thing_on_mapwho(TCls_Object, ObjMdl_Torturer, x, y);
+    if (thing_exists(station))
+    {
+        const struct ChamberLift lift = chamber_lift(station);
+        if (lift.deck < 0)
+            queue_chamber_prop(ChamberShaft, wx, wy, z, 0, 1.f, team);
+        queue_chamber_prop(ChamberTile, wx, wy, z+lift.deck, 0, 1.f, team);
+        if (lift.device)
+        {
+            struct Coord3d pos = station->mappos;
+            pos.z.val = z + lift.deck + 21;
+            const struct Thing *occupant = thing_get(station->torturer.belongs_to);
+            const struct CreatureMesh *device = torture_device_for(occupant);
+            const TbBool paired = device && (is_avatar_actor(occupant)
+                || creature_mesh_find_clip(creature_mesh_for_model(occupant->model), "TortureLift") >= 0);
+            if (device == NULL || !queue_device_model(device, pos.x.val, pos.y.val, pos.z.val, station->move_angle_xy,
+                station->torturer.belongs_to, paired ? lift.cycle_turns : -1.f))
+                queue_wfto_prop(WftoTorture, &pos, station->move_angle_xy, 0, 0.f, 1.48f, 0, 0.f);
+        }
+        if (lift.deck < 0)
+            project_fixture_light(wx, wy, z+32, 0, 0, 1.38f, min(1.f, -lift.deck/180.f)*.76f);
+    }
+    else if (layout->part == ChamberBench || layout->part == ChamberCoals)
+    {
+        const int px = wx+layout->x, py = wy+layout->y;
+        if (queue_chamber_prop(layout->part, px, py, z, room_wall_prop_rotation[layout->side], 1.f, team)
+            && layout->part == ChamberCoals)
+            project_fixture_light(px, py, z+184, 0, 0, 1.82f, .72f);
+    }
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side]*COORD_PER_STL <= z)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]*COORD_PER_STL-z) / (4.f*COORD_PER_STL);
+        const int along = subtile_slab(dx ? y : x);
+        const enum ChamberPart part = height <= .25f ? ChamberLow : along % 2 ? ChamberLamp : ChamberWheel;
+        if (queue_chamber_prop(part, wx+dx*362, wy+dy*362, z, room_wall_prop_rotation[side],
+            part == ChamberLow ? 4.f*height : height, team) && part == ChamberLamp)
+            project_fixture_light(wx+dx*177, wy+dy*177, z+lroundf(512*height), 0, 0, 1.94f, .74f);
+    }
+}
 
 static void queue_prison_cage(int x, int y, int wx, int wy, int z)
 {
@@ -11401,6 +12705,718 @@ static void queue_extra_room_decor(const struct RoomTerrainKit *kit, int x, int 
     }
 }
 
+// All nine backing quads must use the same depth bias, even those visited
+// before the centre. Leave the normal floor in place on mesh budget failure.
+static TbBool queue_vault_pavement(const struct RoomTerrainKit *kit, int x, int y, int height, unsigned char edges)
+{
+    enum { Pending, Drawn, Fallback };
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    unsigned char *state = &room_surface_draw_state[get_slab_number(sx, sy)];
+    if (*state != Pending)
+        return *state == Drawn;
+    x = slab_subtile_center(sx);
+    y = slab_subtile_center(sy);
+    const PlayerNumber owner = slabmap_owner(get_slabmap_for_subtile(x, y));
+    const struct Thing *hoard = find_gold_hoard_at(x, y);
+    const TbBool empty = thing_is_invalid(hoard) || hoard->valuable.gold_stored <= 0
+        || hoard->owner != owner || (hoard->rendering_flags & TRF_Invisible);
+    unsigned char mask = 0;
+    for (int side = 0; side < WallFaceCount; ++side)
+        if ((edges & (1u << side)) && room_kit_boundary_wall_height(kit, x, y, side, owner) > height)
+            mask |= 1u << side;
+    const unsigned int paving_rotation = mask ? 0 : terrain_variant_key(x, y, 37) & 3u;
+    const TbBool drawn = queue_vault_piece(VaultFloor, subtile_coord_center(x), subtile_coord_center(y),
+        height * COORD_PER_STL, paving_rotation, 1.f, 1.f,
+        VaultPaving | mask | (empty ? 0 : VaultOccupied));
+    *state = drawn ? Drawn : Fallback;
+    return drawn;
+}
+
+static void queue_vault_slab(int x, int y, int floor_height, unsigned char edges,
+    const int walls[WallFaceCount], PlayerNumber owner)
+{
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y), z = floor_height * COORD_PER_STL;
+    const unsigned char team = mesh_team_colour(owner);
+    const struct Thing *hoard = find_gold_hoard_at(x, y);
+    const TbBool empty = thing_is_invalid(hoard) || hoard->valuable.gold_stored <= 0
+        || hoard->owner != owner || (hoard->rendering_flags & TRF_Invisible);
+    if (!edges)
+        return;
+    const struct Room *room = room_get(get_slabmap_for_subtile(x, y)->room_index);
+    if (room_is_invalid(room))
+        return;
+    TbBool furnished = false;
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        if (!(edges & (1u << side)))
+            continue;
+        const unsigned int rotation = room_wall_prop_rotation[side];
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const int inset = walls[side] > floor_height ? 128 : 0;
+        queue_vault_piece(VaultBorder, wx-dx*inset, wy-dy*inset, z, rotation, 1.f, 1.f, team);
+        if (walls[side] <= floor_height)
+            continue;
+        const float scale = (walls[side] - floor_height) * .25f;
+        const int px = wx + dx * 339, py = wy + dy * 339;
+        queue_vault_piece(VaultPanel, px, py, z, rotation, 1.f, scale, team);
+        // Place a lock every four bays, flanked by counters on vacant slabs.
+        const int along = dx ? y - room->central_stl_y : x - room->central_stl_x;
+        const int bay = (abs(along) / STL_PER_SLB) % 4;
+        if (scale > .5f && !furnished && empty && bay == 1)
+        {
+            queue_vault_piece(VaultScales, wx + dx*171, wy + dy*171, z+20, rotation, 1.f, 1.f, team);
+            furnished = true;
+        }
+        else if (scale > .5f && bay == 0 && !(edges & (dx ? 3 : 12)))
+            queue_vault_piece(VaultWheel, px, py, z, rotation, 1.f, scale, team);
+    }
+}
+
+// Read actual inventories, including bodies moved when a room is resized.
+// A delivery in transit does not light the memorial.
+static TbBool graveyard_plot_occupied(int x, int y)
+{
+    for (int j=y-1; j<=y+1; ++j)
+    for (int i=x-1; i<=x+1; ++i)
+    {
+        ThingIndex idx = get_mapwho_thing_index(get_map_block_at(i,j));
+        for (int count=0; idx && count<THINGS_COUNT; ++count)
+        {
+            const struct Thing *body = thing_get(idx);
+            if (thing_is_invalid(body))
+                break;
+            if (body->class_id == TCls_DeadCreature && corpse_laid_to_rest(body))
+                return true;
+            idx = body->next_on_mapblk;
+        }
+    }
+    return false;
+}
+
+static void queue_graveyard_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x),subtile_slab(y));
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y), z = floor_height*COORD_PER_STL;
+    const unsigned char team = mesh_team_colour(owner);
+    const float phase = x*.57f+y*1.27f;
+    const float time = corridor_lights.kit_time;
+    const float flicker = .91f+.06f*sinf(8.3f*time+phase)+.03f*cosf(13.7f*time-phase);
+    const TbBool occupied = graveyard_plot_occupied(x,y);
+    const unsigned char memorial = team | (occupied ? 64 : 0);
+    if (layout->part == GraveyardVault)
+    {
+        queue_graveyard_prop(GraveyardVault,wx,wy,z,0,1.f,1.f,team);
+        for (int i=0; i<2; ++i)
+            queue_graveyard_prop(GraveyardFacade,wx,wy,z,2*i,1.f,1.f,team);
+        project_fixture_light(wx+244,wy+298,z+249,0,0,1.25f,.62f*flicker);
+        project_fixture_light(wx-244,wy-298,z+249,0,0,1.25f,.62f*flicker);
+    }
+    else if (layout->part >= GraveyardStone && layout->part <= GraveyardTomb)
+    {
+        queue_graveyard_prop(layout->part,wx,wy,z,0,1.f,1.f,memorial);
+        if (occupied)
+        {
+            for (int i=0; i<6; ++i)
+            {
+                float age = fmodf(.46f*time+phase+i/6.f,1.f);
+                float angle = phase+age*4.f;
+                queue_room_spark(wx+lroundf(67*cosf(angle)),wy+lroundf(58*sinf(angle)),
+                    z+266+lroundf(232*age),.11f+.13f*age,phase,age,7);
+            }
+        }
+    }
+    if (layout->bars)
+    {
+        int side = layout->side;
+        queue_graveyard_prop(GraveyardFence,wx+256*wall_neighbor[side][0],wy+256*wall_neighbor[side][1],
+            z,room_wall_prop_rotation[side],1.f,1.f,team);
+    }
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool corner = (layout->walls & 3) && (layout->walls & 12);
+        const TbBool low = height <= .25f;
+        queue_graveyard_prop(low ? GraveyardLow : GraveyardWall,wx+dx*366,wy+dy*366,z,
+            room_wall_prop_rotation[side],corner ? .56f : 1.f,low ? height*4.f : height,team);
+        if (!low)
+            project_fixture_light(wx+dx*231,wy+dy*231,z+lroundf(292*height),0,0,1.81f,.56f*flicker);
+    }
+}
+
+static void queue_barracks_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x),subtile_slab(y));
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y), z = floor_height*COORD_PER_STL;
+    const unsigned char team = mesh_team_colour(owner);
+    if (layout->part == BarracksTable)
+        queue_barracks_prop(BarracksTable,wx,wy,z,0,1.f,1.f,team);
+    else if (layout->part < BarracksPartCount && !layout->walls)
+        queue_barracks_prop(layout->part,wx,wy,z,2*layout->side,1.f,1.f,team);
+    else if (layout->part == BarracksRack || layout->part == BarracksChest)
+    {
+        // Back the furniture onto the wall face inside the reserved row.
+        const int side = layout->side;
+        const int inset = layout->part == BarracksRack ? 240 : 222;
+        queue_barracks_prop(layout->part,wx+inset*wall_neighbor[side][0],wy+inset*wall_neighbor[side][1],z,
+            room_wall_prop_rotation[side],1.f,1.f,team);
+    }
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool corner = (layout->walls & 3) && (layout->walls & 12);
+        const TbBool low = height <= .25f;
+        queue_barracks_prop(low ? BarracksLow : BarracksWall,wx+dx*366,wy+dy*366,z,
+            room_wall_prop_rotation[side],corner ? .56f : 1.f,low ? height*4.f : height,team);
+    }
+}
+
+static void queue_guardpost_prop(enum GuardPostPart part, int x, int y, int z, unsigned int rotation, unsigned char team)
+{
+    queue_scaled_prop_tinted(&guardpost_model[part], WallTextureGarrisonDecor, x, y, z,
+        rotation, 1.f, 1.f, 1.f, team | 128 | 64);
+}
+
+static void queue_guardpost_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x),subtile_slab(y));
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y), z = floor_height*COORD_PER_STL;
+    const unsigned char team = mesh_team_colour(owner);
+    // The stock flag object is hidden on guard posts. Draw the pennant here.
+    if (layout->part == GuardPlatform || layout->part == GuardPennant)
+        queue_guardpost_prop(layout->part,wx,wy,z,0,team);
+    if (layout->part == GuardBell || layout->part == GuardRack)
+    {
+        // Against a wall, stand clear of the watch wall panel.
+        const int side = layout->side;
+        const int inset = (layout->walls & (1u << side)) ? 212 : 300;
+        queue_guardpost_prop(layout->part,wx+inset*wall_neighbor[side][0],wy+inset*wall_neighbor[side][1],z,
+            room_wall_prop_rotation[side],team);
+    }
+    else if (layout->part == GuardBeacon)
+    {
+        const int inset = layout->walls ? 206 : 268;
+        const int bx = wx + ((layout->side & 1) ? inset : -inset), by = wy + ((layout->side & 2) ? inset : -inset);
+        queue_guardpost_prop(GuardBeacon,bx,by,z,0,team);
+        const float flicker = .9f + .1f * sinf(get_gameturn() * .7f + x * 1.3f + y * .7f);
+        project_fixture_light(bx,by,z+330,0,0,1.9f,.62f*flicker);
+    }
+    // Watch wall panels cover the owner's fortified walls, as in the Barracks.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        // In an inside corner the north or south panel runs into the corner. An
+        // east or west panel stops against its front face, 98 units short of
+        // the slab edge, so the two never intersect.
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&guardpost_model[low ? GuardLow : GuardWall], WallTextureGarrisonDecor,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128 | 64);
+    }
+}
+
+static void queue_alchemy_prop(enum AlchemyPart part, int x, int y, int z, unsigned int rotation, unsigned char team)
+{
+    queue_scaled_prop_tinted(&alchemy_model[part], WallTextureAlchemyClutter, x, y, z,
+        rotation, 1.f, 1.f, 1.f, team | 128);
+}
+
+static void queue_alchemy_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x),subtile_slab(y));
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y), z = floor_height*COORD_PER_STL;
+    const unsigned char team = mesh_team_colour(owner);
+    const float flicker = .9f + .1f * sinf(get_gameturn() * .6f + x * 1.3f + y * .7f);
+    if (layout->part == AlchemyCauldron)
+    {
+        queue_alchemy_prop(AlchemyCauldron,wx,wy,z,0,team);
+        project_fixture_light(wx,wy,z+360,0,0,2.1f,.6f*flicker);
+    }
+    else if ((layout->part == AlchemyBench || layout->part == AlchemyRack) && layout->walls)
+    {
+        // Wall furniture needs a standing wall behind it, not a sold or dug one.
+        // Stand clear of the wall panel, inside the reserved row.
+        const int side = layout->side;
+        const int inset = layout->part == AlchemyBench ? 206 : 232;
+        if (walls[side] > floor_height)
+            queue_alchemy_prop(layout->part,wx+inset*wall_neighbor[side][0],wy+inset*wall_neighbor[side][1],z,
+                room_wall_prop_rotation[side],team);
+    }
+    else if (layout->part == AlchemyMortar && layout->walls)
+    {
+        // side bit 0 is the east wall (face 3), bit 1 the south wall (face 1).
+        const int inset = 180, east = layout->side & 1, south = (layout->side >> 1) & 1;
+        if (walls[2 + east] > floor_height && walls[south] > floor_height)
+            queue_alchemy_prop(AlchemyMortar,wx + (east ? inset : -inset),wy + (south ? inset : -inset),z,0,team);
+    }
+    else if (layout->part < AlchemyPartCount)
+        queue_alchemy_prop(layout->part,wx,wy,z,0,team);
+    // Lab wall panels cover the owner's fortified walls. In an inside corner the
+    // north or south panel runs into the corner and an east or west panel stops
+    // against its front face, so the two never intersect.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&alchemy_model[low ? AlchemyLow : AlchemyWall], WallTextureAlchemyClutter,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128);
+    }
+}
+
+static void queue_arena_prop(enum ArenaPart part, int x, int y, int z, unsigned int rotation, unsigned char team)
+{
+    queue_scaled_prop_tinted(&arena_model[part], WallTextureArenaConnector, x, y, z,
+        rotation, 1.f, 1.f, 1.f, team | 128);
+}
+
+// Turn a part about a horizontal hinge along its X axis through its origin,
+// then by quarter turns about the vertical, as queue_scaled_prop_tinted does.
+// angle is in the engine's 2048-per-turn units.
+static TbBool queue_hinged_prop(const struct PropMeshPart *part, enum WallTextureLayer material,
+    int x, int y, int z, unsigned int rotation, float angle, unsigned char team)
+{
+    if (poly_pool_end - getpoly < part->faces * prop_triangle_budget()
+        + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
+        return false;
+    const float radians = angle * (float)(2.0 * M_PI / 2048.0);
+    const float c = cosf(radians), s = sinf(radians);
+    for (unsigned int i = 0; i < part->vertices; ++i)
+    {
+        const unsigned char *vertex = part->vertex_data + i * MeshVertexBytes;
+        const int dx = (int16_t)mesh_word(vertex);
+        const float vy = (int16_t)mesh_word(vertex + 2), vz = (int16_t)mesh_word(vertex + 4);
+        const int dy = lroundf(vy * c - vz * s), dz = lroundf(vy * s + vz * c);
+        const int offsets_x[4] = {dx, -dy, -dx, dy};
+        const int offsets_y[4] = {dy, dx, -dy, -dx};
+        projected_props[i] = project_mesh_point(x + offsets_x[rotation], y + offsets_y[rotation], z + dz);
+    }
+    const int light = get_subtile_lightness(&game.lish, coord_subtile(x), coord_subtile(y));
+    queue_prop_faces(part, projected_props, material, clamp(light + 1600, 5000, 12800), -3, team);
+    return true;
+}
+
+static void queue_arena_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+    const unsigned char team = mesh_team_colour(owner);
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    if (arena_slab_role(sx, sy) == ArenaSlab_Ladder)
+    {
+        // The shaft steps down eastwards from the rim. Its centre subtile is
+        // one step down; the trapdoor, ladder and gallery panel stand on the rim.
+        floor_height += get_map_block_at(x, y)->floor_recess;
+        const int rim = floor_height*COORD_PER_STL;
+        queue_arena_prop(ArenaTrapdoor, wx, wy, rim, 0, team);
+        queue_arena_prop(ArenaLadder, wx, wy, rim, 0, team);
+        struct ArenaLadderMotion motion;
+        arena_ladder_motion(sx, sy, &motion);
+        const float lift = interpolate_synced(motion.gate_lift[0], motion.gate_lift[1]);
+        const float open = interpolate_synced(motion.trapdoor[0], motion.trapdoor[1]);
+        // The two leaves hinge on the shaft's north and south edges, a little
+        // above the coaming, and swing right over to lie on the rim.
+        const float swing = open * 1024.f / 256.f;
+        queue_hinged_prop(&arena_model[ArenaTrapdoorLeaf], WallTextureArenaConnector,
+            wx + 128, wy - 384, rim + 18, 0, swing, team | 128);
+        queue_hinged_prop(&arena_model[ArenaTrapdoorLeaf], WallTextureArenaConnector,
+            wx + 128, wy + 384, rim + 18, 2, swing, team | 128);
+        // The portcullis rises from the foot of the ladder into its frame,
+        // and the winch on the lintel turns with it.
+        queue_arena_prop(ArenaGateFrame, wx + 384, wy, rim, 1, team);
+        queue_arena_prop(ArenaPortcullis, wx + 384, wy, rim - 2*COORD_PER_STL + lroundf(lift*540/256), 1, team);
+        queue_hinged_prop(&arena_model[ArenaWinch], WallTextureArenaConnector,
+            wx + 384, wy, rim + 343, 1, lift * 16.f, team | 128);
+    }
+    const int z = floor_height*COORD_PER_STL;
+    if (layout->part == ArenaBleachers || layout->part == ArenaGong || layout->part == ArenaStartGate)
+    {
+        // Back onto a standing wall, clear of the gallery panel, inside the reserved row.
+        const int side = layout->side;
+        const int inset = layout->part == ArenaBleachers ? 208 : 232;
+        if (walls[side] > floor_height)
+            queue_arena_prop(layout->part,wx+inset*wall_neighbor[side][0],wy+inset*wall_neighbor[side][1],z,
+                room_wall_prop_rotation[side],team);
+    }
+    else if (layout->part == ArenaCup)
+    {
+        // side bit 0 is the east wall (face 3), bit 1 the south wall (face 1).
+        const int inset = 180, east = layout->side & 1, south = (layout->side >> 1) & 1;
+        if (walls[2 + east] > floor_height && walls[south] > floor_height)
+            queue_arena_prop(ArenaCup,wx + (east ? inset : -inset),wy + (south ? inset : -inset),z,0,team);
+    }
+    // Gallery panels cover the owner's fortified walls, alternating the
+    // portcullis arch and the laurel wreath. In an inside corner the north or
+    // south panel runs into the corner and an east or west panel stops against
+    // its front face, so the two never intersect.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        const enum ArenaPart panel = low ? ArenaLow : ((sx + sy) & 1) ? ArenaWreathWall : ArenaGateWall;
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&arena_model[panel], WallTextureArenaConnector,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128);
+    }
+}
+
+static void queue_den_prop(enum DenPart part, int x, int y, int z, unsigned int rotation, float scale, unsigned char team)
+{
+    queue_scaled_prop_tinted(&den_model[part], WallTextureBeastDenGate, x, y, z,
+        rotation, scale, scale, scale, team | 128);
+}
+
+// The burrow hatch flies open while a creature is in the mouth, which only
+// arrivals and departures may enter, and drops shut behind it. The swing
+// advances once per game turn.
+static float den_hatch_swing(const struct Room *room, MapSubtlCoord cx, MapSubtlCoord cy)
+{
+    static short swing[ROOMS_COUNT][2];
+    static GameTurn turn[ROOMS_COUNT];
+    const RoomIndex index = room->index;
+    if (turn[index] != game.play_gameturn)
+    {
+        const TbBool skipped = turn[index] + 1 != game.play_gameturn;
+        turn[index] = game.play_gameturn;
+        TbBool visitor = false;
+        for (long i = get_mapwho_thing_index(get_map_block_at(cx, cy)); i != 0 && !visitor; )
+        {
+            const struct Thing *thing = thing_get(i);
+            i = thing->next_on_mapblk;
+            visitor = thing_is_creature(thing);
+        }
+        swing[index][0] = swing[index][1];
+        swing[index][1] = clamp(swing[index][1] + (visitor ? 64 : -20), 0, 256);
+        if (skipped)
+            swing[index][0] = swing[index][1];
+    }
+    return interpolate_synced(swing[index][0], swing[index][1]);
+}
+
+static void queue_den_slab(int x, int y, int floor_height, unsigned char edges, const int *walls, PlayerNumber owner)
+{
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+    const unsigned char team = mesh_team_colour(owner);
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    // The burrow mouth is one step down; everything else stands on the floor.
+    floor_height += get_map_block_at(x, y)->floor_recess;
+    const int z = floor_height*COORD_PER_STL;
+    if (layout->part == DenBurrow)
+    {
+        // The two hatch leaves hinge on the mouth's north and south edges and
+        // swing up to just past upright, clear of the jaw's teeth.
+        const struct Room *room = get_room_xy(x, y);
+        queue_den_prop(DenBurrow, wx, wy, z, 0, 1.f, team);
+        const float open = room_is_invalid(room) ? 0.f : den_hatch_swing(room, x, y);
+        const float swing = open * 540.f / 256.f;
+        queue_hinged_prop(&den_model[DenHatch], WallTextureBeastDenGate, wx, wy - 128, z + 10, 0, swing, team | 128);
+        queue_hinged_prop(&den_model[DenHatch], WallTextureBeastDenGate, wx, wy + 128, z + 10, 2, swing, team | 128);
+    }
+    else if (layout->part == DenTrough || layout->part == DenScratchPost)
+    {
+        // Back onto a standing wall, clear of the wall panel, inside the reserved row.
+        const int side = layout->side;
+        if (walls[side] > floor_height)
+            queue_den_prop(layout->part, wx+210*wall_neighbor[side][0], wy+210*wall_neighbor[side][1], z,
+                room_wall_prop_rotation[side], 1.f, team);
+    }
+    else if (layout->part == DenNest)
+    {
+        // side bit 0 is the east wall (face 3), bit 1 the south wall (face 1).
+        const int inset = 236, east = layout->side & 1, south = (layout->side >> 1) & 1;
+        if (walls[2 + east] > floor_height && walls[south] > floor_height)
+            queue_den_prop(DenNest, wx + (east ? inset : -inset), wy + (south ? inset : -inset), z,
+                (layout->side * 3) & 3, .82f, team);
+    }
+    // A lashed stake marks each outer corner of the log edge, where two open
+    // room edges meet.
+    const unsigned char open = edges & ~layout->walls;
+    for (int corner = 0; corner < 4; ++corner)
+    {
+        const int south = corner >> 1, east = corner & 1;
+        if ((open & (1u << south)) && (open & (1u << (2 + east))))
+            queue_den_prop(DenStake, wx + (east ? 340 : -340), wy + (south ? 340 : -340), z, corner, 1.f, team);
+    }
+    // Barred basalt panels cover the owner's fortified walls. In an inside
+    // corner the north or south panel runs into the corner and an east or west
+    // panel stops against its front face, so the two never intersect.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&den_model[low ? DenLow : DenWall], WallTextureBeastDenGate,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128);
+    }
+}
+
+static void queue_spirit_prop(enum SpiritPart part, int x, int y, int z, unsigned int rotation, float scale, unsigned char team)
+{
+    queue_scaled_prop_tinted(&spirit_model[part], WallTextureSpiritChamberConnector, x, y, z,
+        rotation, scale, scale, scale, team | 128);
+}
+
+// Turn a part about the vertical through its origin by angle, in the
+// engine's 2048-per-turn units.
+static TbBool queue_turned_prop(const struct PropMeshPart *part, enum WallTextureLayer material,
+    int x, int y, int z, float angle, unsigned char team)
+{
+    if (poly_pool_end - getpoly < part->faces * prop_triangle_budget()
+        + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
+        return false;
+    const float radians = angle * (float)(2.0 * M_PI / 2048.0);
+    const float c = cosf(radians), s = sinf(radians);
+    for (unsigned int i = 0; i < part->vertices; ++i)
+    {
+        const unsigned char *vertex = part->vertex_data + i * MeshVertexBytes;
+        const float vx = (int16_t)mesh_word(vertex), vy = (int16_t)mesh_word(vertex + 2);
+        const int vz = (int16_t)mesh_word(vertex + 4);
+        projected_props[i] = project_mesh_point(x + lroundf(vx * c - vy * s), y + lroundf(vx * s + vy * c), z + vz);
+    }
+    const int light = get_subtile_lightness(&game.lish, coord_subtile(x), coord_subtile(y));
+    queue_prop_faces(part, projected_props, material, clamp(light + 1600, 5000, 12800), -3, team);
+    return true;
+}
+
+static void queue_spirit_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+    const unsigned char team = mesh_team_colour(owner);
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    const int z = floor_height*COORD_PER_STL;
+    if (layout->part == SpiritLantern)
+    {
+        // The rings turn slowly about the axle and the wisp floats and spins
+        // between the vanes, both on game time.
+        const float turn = interpolate_synced((float)game.play_gameturn - 1.f, (float)game.play_gameturn);
+        queue_spirit_prop(SpiritLantern, wx, wy, z, 0, 1.f, team);
+        queue_turned_prop(&spirit_model[SpiritRings], WallTextureSpiritChamberConnector, wx, wy, z,
+            turn * 6.f, team | 128);
+        const int bob = lroundf(14.f * sinf(turn * .09f));
+        queue_turned_prop(&spirit_model[SpiritWisp], WallTextureSpiritChamberConnector, wx, wy, z + bob,
+            -turn * 15.f, team | 128);
+    }
+    else if (layout->part == SpiritBier || layout->part == SpiritUrn)
+    {
+        // Back onto a standing wall, clear of the wall panel, inside the reserved row.
+        const int side = layout->side;
+        if (walls[side] > floor_height)
+            queue_spirit_prop(layout->part, wx+210*wall_neighbor[side][0], wy+210*wall_neighbor[side][1], z,
+                room_wall_prop_rotation[side], 1.f, team);
+    }
+    else if (layout->part == SpiritCandles)
+    {
+        // side bit 0 is the east wall (face 3), bit 1 the south wall (face 1).
+        const int inset = 236, east = layout->side & 1, south = (layout->side >> 1) & 1;
+        if (walls[2 + east] > floor_height && walls[south] > floor_height)
+            queue_spirit_prop(SpiritCandles, wx + (east ? inset : -inset), wy + (south ? inset : -inset), z,
+                (layout->side * 3) & 3, 1.f, team);
+    }
+    // Urn niche panels cover the owner's fortified walls. In an inside corner
+    // the north or south panel runs into the corner and an east or west panel
+    // stops against its front face, so the two never intersect.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&spirit_model[low ? SpiritLow : SpiritWall], WallTextureSpiritChamberConnector,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128);
+    }
+}
+
+static void queue_tavern_prop(enum TavernPart part, int x, int y, int z, unsigned int rotation, unsigned char team)
+{
+    queue_scaled_prop_tinted(&tavern_model[part], WallTextureTavernConnector, x, y, z,
+        rotation, 1.f, 1.f, 1.f, team | 128);
+}
+
+static void queue_tavern_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+    const unsigned char team = mesh_team_colour(owner);
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    const int z = floor_height*COORD_PER_STL;
+    if (layout->part == TavernBakeOven || layout->part == TavernDiningTable)
+        // Tables turn with the slab so a room of them does not look stamped.
+        queue_tavern_prop(layout->part, wx, wy, z, layout->part == TavernBakeOven ? 0 : (unsigned)(sx*3+sy) & 3u, team);
+    else if (layout->part == TavernBench || layout->part == TavernKeg)
+    {
+        // Back onto a standing wall, clear of the wall panel, inside the reserved row.
+        const int side = layout->side;
+        if (walls[side] > floor_height)
+            queue_tavern_prop(layout->part, wx+210*wall_neighbor[side][0], wy+210*wall_neighbor[side][1], z,
+                room_wall_prop_rotation[side], team);
+    }
+    else if (layout->part == TavernBasket)
+    {
+        // side bit 0 is the east wall (face 3), bit 1 the south wall (face 1).
+        const int inset = 236, east = layout->side & 1, south = (layout->side >> 1) & 1;
+        if (walls[2 + east] > floor_height && walls[south] > floor_height)
+            queue_tavern_prop(TavernBasket, wx + (east ? inset : -inset), wy + (south ? inset : -inset), z,
+                (layout->side * 3) & 3, team);
+    }
+    // Keg hatch panels cover the owner's fortified walls. In an inside corner
+    // the north or south panel runs into the corner and an east or west panel
+    // stops against its front face, so the two never intersect.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&tavern_model[low ? TavernLowCourse : TavernWallPanel], WallTextureTavernConnector,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128);
+    }
+}
+
+static void queue_casino_kit_prop(enum CasinoKitPart part, int x, int y, int z, unsigned int rotation, unsigned char team)
+{
+    queue_scaled_prop_tinted(&casino_model[part], WallTextureCasino + 1, x, y, z, rotation, 1.f, 1.f, 1.f, team | 128);
+}
+
+static void queue_casino_kit_slab(int x, int y, int floor_height, const int *walls, PlayerNumber owner)
+{
+    const MapSlabCoord sx = subtile_slab(x), sy = subtile_slab(y);
+    const struct RoomDecorLayout *layout = room_decor_layout_at(sx,sy);
+    const unsigned char team = mesh_team_colour(owner);
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    const int z = floor_height*COORD_PER_STL;
+    if (layout->part == CasinoKitTable)
+    {
+        // The roulette wheel turns steadily on game time.
+        const float turn = interpolate_synced((float)game.play_gameturn - 1.f, (float)game.play_gameturn);
+        queue_casino_kit_prop(CasinoKitTable, wx, wy, z, 0, team);
+        queue_turned_prop(&casino_model[CasinoKitWheel], WallTextureCasino + 1, wx + CASINO_KIT_WHEEL_X, wy,
+            z + CASINO_KIT_TABLE_TOP, turn * 11.f, team | 128);
+    }
+    else if (layout->part == CasinoKitDice && layout->walls == 0)
+    {
+        // A freestanding dice table; on an inner slab a stool stands either side.
+        queue_casino_kit_prop(CasinoKitDice, wx, wy, z, (unsigned)(sx + 2*sy) & 3u, team);
+        if (layout->solid & 0x0aa)
+            for (int s = -1; s <= 1; s += 2)
+                queue_casino_kit_prop(CasinoKitStool, wx + (layout->side ? 0 : s*200), wy + (layout->side ? s*200 : 0), z, 0, team);
+    }
+    else if (layout->part == CasinoKitDice || layout->part == CasinoKitStool)
+    {
+        // Back onto a standing wall, clear of the wall panel, inside the reserved row.
+        const int side = layout->side;
+        if (walls[side] > floor_height)
+        {
+            const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+            if (layout->part == CasinoKitDice)
+                queue_casino_kit_prop(CasinoKitDice, wx+210*dx, wy+210*dy, z, room_wall_prop_rotation[side], team);
+            else
+                for (int s = -1; s <= 1; s += 2)
+                    queue_casino_kit_prop(CasinoKitStool, wx+210*dx + s*120*dy, wy+210*dy + s*120*dx, z, 0, team);
+        }
+    }
+    else if (layout->part == CasinoKitUrn)
+    {
+        // side bit 0 is the east wall (face 3), bit 1 the south wall (face 1).
+        const int inset = 236, east = layout->side & 1, south = (layout->side >> 1) & 1;
+        if (walls[2 + east] > floor_height && walls[south] > floor_height)
+            queue_casino_kit_prop(CasinoKitUrn, wx + (east ? inset : -inset), wy + (south ? inset : -inset), z,
+                (layout->side * 3) & 3, team);
+    }
+    // Fan arch panels cover the owner's fortified walls. In an inside corner
+    // the north or south panel runs into the corner and an east or west panel
+    // stops against its front face, so the two never intersect.
+    for (int side=0; side<WallFaceCount; ++side)
+    {
+        if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+            continue;
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        const float height = (walls[side]-floor_height)*.25f;
+        const TbBool low = height <= .25f;
+        int cx = wx+dx*366, cy = wy+dy*366, length = 768;
+        if (side >= 2)
+            for (int end = 0; end < 2; ++end)
+                if ((layout->walls & (1u << end)) && walls[end] > floor_height)
+                {
+                    length -= 98;
+                    cy -= 49*wall_neighbor[end][1];
+                }
+        queue_scaled_prop_tinted(&casino_model[low ? CasinoKitLow : CasinoKitWall], WallTextureCasino + 1,
+            cx, cy, z, room_wall_prop_rotation[side], length/768.f, 1.f,
+            low ? height*4.f : height, team | 128);
+    }
+}
+
 static void queue_room_kit_details(const struct RoomTerrainKit *kit, int x, int y, int floor_height, unsigned char edges)
 {
     if (kit->floor_only)
@@ -11437,6 +13453,153 @@ static void queue_room_kit_details(const struct RoomTerrainKit *kit, int x, int 
             walls[side] = height;
     }
 
+    if (kit->floor == SlbT_TREASURE && nexus_treasury)
+    {
+        queue_vault_slab(x, y, floor_height, edges, walls, owner);
+        return;
+    }
+    if (graveyard_model && kit->floor == SlbT_GRAVEYARD)
+    {
+        queue_graveyard_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (barracks_model && kit->floor == SlbT_BARRACKS)
+    {
+        queue_barracks_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (guardpost_model && kit->floor == SlbT_GUARDPOST)
+    {
+        queue_guardpost_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (alchemy_model && kit->floor == SlbT_ALCHEMY_AREA)
+    {
+        queue_alchemy_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (arena_model && kit->floor == SlbT_ARENA)
+    {
+        queue_arena_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (spirit_model && kit->floor == SlbT_SPIRIT_CHAMBER)
+    {
+        queue_spirit_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (tavern_model && kit->floor == SlbT_TAVERN)
+    {
+        queue_tavern_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (casino_model && kit->floor == SlbT_CASINO)
+    {
+        queue_casino_kit_slab(x,y,floor_height,walls,owner);
+        return;
+    }
+    if (den_model && kit->floor == SlbT_BEAST_DEN)
+    {
+        queue_den_slab(x,y,floor_height,edges,walls,owner);
+        return;
+    }
+    if (temple_model && kit->floor == SlbT_TEMPLE)
+    {
+        const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x),subtile_slab(y));
+        const unsigned char team = mesh_team_colour(owner);
+        if (layout->part >= TempleStatue && layout->part <= TempleCenser)
+        {
+            const int rotation = room_wall_prop_rotation[layout->side];
+            const int px = wx+layout->x, py = wy+layout->y;
+            queue_temple_prop(layout->part,px,py,z,rotation,layout->part == TempleAltar ? .55f : 1.f,1.f,team);
+            if (layout->part == TempleCenser)
+                queue_temple_incense(px,py,z,rotation);
+        }
+        for (int side=0; side<WallFaceCount; ++side)
+        {
+            if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+                continue;
+            const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+            const float height = (walls[side]-floor_height)*.25f;
+            const TbBool low = height <= .25f;
+            const TbBool corner = (layout->walls & 3) && (layout->walls & 12);
+            const enum TemplePart panel = layout->part == TempleAltar ? TempleBackdrop : TempleWall;
+            queue_temple_prop(low ? TempleLow : panel,wx+dx*366,wy+dy*366,z,
+                room_wall_prop_rotation[side],corner ? .52f : panel == TempleBackdrop ? .82f : 1.f,low ? height*4.f : height,team);
+        }
+        return;
+    }
+    if (kit->floor == SlbT_SCAVENGER)
+    {
+        const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x),subtile_slab(y));
+        const struct Room *room = subtile_room_get(x,y);
+        const unsigned char team = mesh_team_colour(owner) | (room_exists(room) && room->creatures_list ? 64 : 0);
+        if (layout->part >= ScavengerHorns && layout->part < ScavengerPartCount)
+            queue_scavenger_prop(layout->part,wx,wy,z,0,1.f,1.f,team);
+        for (int side=0; side<WallFaceCount; ++side)
+        {
+            if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+                continue;
+            const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+            const float height = (walls[side]-floor_height)*.25f;
+            const enum ScavengerPart part = height <= .25f ? ScavengerLow : ScavengerWall;
+            // Recess both bells where two perpendicular bays meet.
+            const TbBool corner = (layout->walls & 3) && (layout->walls & 12);
+            const float depth = corner && part == ScavengerWall ? .48f : 1.f;
+            queue_scavenger_prop(part,wx+dx*366,wy+dy*366,z,room_wall_prop_rotation[side],depth,
+                part == ScavengerLow ? height*4.f : height,team);
+        }
+        return;
+    }
+    if (kit->floor == SlbT_WORKSHOP && workshop_model)
+    {
+        const struct RoomDecorLayout *layout = room_decor_layout_at(subtile_slab(x), subtile_slab(y));
+        for (int side = 0; side < WallFaceCount; ++side)
+        {
+            if (!(layout->walls & (1u << side)) || walls[side] <= floor_height)
+                continue;
+            const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+            const float height = (walls[side] - floor_height) * .25f;
+            const enum WorkshopPart part = height <= .25f ? WorkshopLow : layout->part;
+            if (queue_workshop_prop(part, wx+dx*366, wy+dy*366, z, room_wall_prop_rotation[side],
+                part == WorkshopLow ? height*4.f : height, mesh_team_colour(owner)) && part == WorkshopFirebox)
+            {
+                const float pulse = .91f + .08f*sinf(6.7f*corridor_lights.kit_time + x + y);
+                project_fixture_light(wx+dx*164, wy+dy*164, z+lroundf(311*height), 0, 0, 2.21f, pulse);
+            }
+        }
+        return;
+    }
+    if (kit->floor == SlbT_TORTURE && chamber_model)
+    {
+        queue_chamber_details(x, y, wx, wy, z, walls, mesh_team_colour(owner));
+        return;
+    }
+    if (kit->floor == SlbT_PRISON && prison_model)
+    {
+        queue_prison_details(x, y, wx, wy, z, walls, mesh_team_colour(owner));
+        return;
+    }
+    if (kit->floor == SlbT_TRAINING && training_model)
+    {
+        queue_training_details(x, y, wx, wy, z, walls, mesh_team_colour(owner));
+        return;
+    }
+    if (kit->floor == SlbT_LIBRARY && library_model)
+    {
+        queue_library_details(x, y, wx, wy, z, walls, mesh_team_colour(owner));
+        return;
+    }
+    if (kit->floor == SlbT_LAIR && lair_decor)
+    {
+        queue_lair_details(x, y, wx, wy, z, walls, edges, mesh_team_colour(owner));
+        return;
+    }
+    if (kit->floor == SlbT_GARDEN && nexus_hatchery)
+    {
+        queue_roost_details(x, y, wx, wy, z, walls, edges, mesh_team_colour(owner));
+        return;
+    }
     if (kit->floor == SlbT_GARDEN)
         queue_pen_details(x, y, wx, wy, z, walls, edges);
     if (kit->extra_theme != 0)
@@ -11528,8 +13691,108 @@ static void queue_room_kit_details(const struct RoomTerrainKit *kit, int x, int 
     }
 }
 
+// The upper fittings pivot on contact. Never move a post's base or gameplay footprint.
+static TbBool queue_training_post(const struct Thing *post, int x, int y)
+{
+    const int sx = subtile_slab(x), sy = subtile_slab(y);
+    const int variant = (sx + 2*sy) % 5;
+    const enum TrainingPart kind = variant == 1 ? TrainingTarget : variant == 3 ? TrainingQuintain : TrainingDummy;
+    const enum TrainingPart base = kind == TrainingTarget ? TrainingStand : kind == TrainingQuintain ? TrainingAxle : TrainingPlinth;
+    if (poly_pool_end - getpoly < (training_model[kind].faces + training_model[base].faces) * prop_triangle_budget()
+        + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
+        return false;
+
+    const float angle = ((sx+sy) & 1 ? 1.5707963f : 0.f) + (sy % 2 ? -.29f : .24f);
+    const float ca = cosf(angle), sa = sinf(angle);
+    float kick = 0.f;
+    int dx = 0, dy = 0;
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        const int tx = x + wall_neighbor[side][0], ty = y + wall_neighbor[side][1];
+        struct Thing *trainee = get_creature_of_model_training_at_subtile_and_owned_by(tx, ty, CREATURE_ANY, post->owner, -1);
+        if (thing_is_invalid(trainee))
+            continue;
+        const struct CreatureControl *ctrl = creature_control_get_from_thing(trainee);
+        if (ctrl->training.mode != CrTrMd_DoTrainWithTrainPost || ctrl->training.pole_stl_x != x
+            || ctrl->training.pole_stl_y != y || ctrl->instance_id != CrInst_SWING_WEAPON_SWORD)
+            continue;
+        const float duration = max(1, (int)ctrl->inst_total_turns - ctrl->inst_action_turns);
+        const float elapsed = interpolate_synced(ctrl->inst_turn-1.f, ctrl->inst_turn) - ctrl->inst_action_turns;
+        if (elapsed <= 0 || elapsed >= duration)
+            continue;
+        const float t = elapsed / duration;
+        kick = sinf(t * 6.2831853f) * (1.f-t);
+        dx = x - tx;
+        dy = y - ty;
+        break;
+    }
+    const float spin = kind == TrainingQuintain ? kick * (dy*ca - dx*sa) * 1.04f : 0.f;
+    const float tilt = kind == TrainingQuintain ? 0.f : kick * (kind == TrainingTarget ? .132f : .178f);
+    const float ct = cosf(tilt), st = sinf(tilt);
+    const float pivot = kind == TrainingTarget ? 335.f : 112.f;
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    const int light = get_subtile_lightness(&game.lish, x, y);
+    for (int moving = 0; moving <= 1; ++moving)
+    {
+        const struct PropMeshPart *part = &training_model[moving ? kind : base];
+        const float cs = moving ? cosf(angle+spin) : ca, ss = moving ? sinf(angle+spin) : sa;
+        for (unsigned int i = 0; i < part->vertices; ++i)
+        {
+            const unsigned char *vertex = part->vertex_data + i * MeshVertexBytes;
+            const float u = (int16_t)mesh_word(vertex), v = (int16_t)mesh_word(vertex+2);
+            float h = (int16_t)mesh_word(vertex+4);
+            float a = u*cs - v*ss, b = u*ss + v*cs;
+            if (moving && tilt != 0.f)
+            {
+                const float along = dx*a + dy*b;
+                const float offset = (ct-1.f)*along + st*(h-pivot);
+                a += dx*offset;
+                b += dy*offset;
+                h = pivot + ct*(h-pivot) - st*along;
+            }
+            projected_props[i] = project_mesh_point(wx+lroundf(a), wy+lroundf(b), post->mappos.z.val+lroundf(h));
+        }
+        queue_prop_faces(part, projected_props, WallTextureBarracksDummy, clamp(light + 2000, 5500, 12800), -3,
+            128 | mesh_team_colour(post->owner));
+    }
+    return true;
+}
+
 static TbBool draw_work_room_object(const struct Thing *thing)
 {
+    // Keep the native lights and room markers. The new kit supplies the visible geometry.
+    if (temple_model && thing->model == ObjMdl_StatueLit
+        && get_slabmap_for_subtile(thing->mappos.x.stl.num,thing->mappos.y.stl.num)->kind == SlbT_TEMPLE)
+        return true;
+    if (scavenger_model && (thing->model == ObjMdl_ScavangeEye || thing->model == ObjMdl_Torch)
+        && get_slabmap_for_subtile(thing->mappos.x.stl.num,thing->mappos.y.stl.num)->kind == SlbT_SCAVENGER)
+        return true;
+    // The room draws the lift and perimeter fittings, including while the
+    // occupied marker is hidden by the original creature state machine.
+    if (chamber_model && (thing->model == ObjMdl_Torturer || thing->model == ObjMdl_TortureSpike)
+        && get_slabmap_for_subtile(thing->mappos.x.stl.num, thing->mappos.y.stl.num)->kind == SlbT_TORTURE)
+        return true;
+    if (thing->model == ObjMdl_TrainingPost && training_model && !(thing->rendering_flags & TRF_Invisible))
+    {
+        const int x = thing->mappos.x.stl.num, y = thing->mappos.y.stl.num;
+        const struct SlabMap *slab = get_slabmap_for_subtile(x, y);
+        // The Nexus Arena trains on the same dummies, quintains and targets.
+        if ((slab->kind == SlbT_TRAINING || (arena_model && slab->kind == SlbT_ARENA))
+            && slabmap_owner(slab) == thing->owner)
+            return queue_training_post(thing, x, y);
+    }
+    // A worker drags Hatchery food to the Tavern as a small basket and sack.
+    if (thing->model == ObjMdl_TavernSupplies && tavern_model && !(thing->rendering_flags & TRF_Invisible))
+        return queue_scaled_prop_tinted(&tavern_model[TavernBasket], WallTextureTavernConnector,
+            thing->mappos.x.val, thing->mappos.y.val, thing->mappos.z.val,
+            (thing->move_angle_xy / DEGREES_90) & 3u, .75f, .75f, .75f, 128);
+    if (thing->model == ObjMdl_ArchivesClutter && library_model && !(thing->rendering_flags & TRF_Invisible))
+    {
+        static const enum LibraryPart tiers[] = {LibraryFolios, LibraryVolumes, LibraryTomes, LibraryTomes};
+        const unsigned int rotation = terrain_variant_key(thing->mappos.x.stl.num, thing->mappos.y.stl.num, 65) & 3u;
+        return queue_library_prop(tiers[(thing->move_angle_xy / DEGREES_90) & 3u],
+            thing->mappos.x.val, thing->mappos.y.val, thing->mappos.z.val, rotation, 1.f, mesh_team_colour(thing->owner));
+    }
     if (thing->model == ObjMdl_ArchivesClutter && archives_decor_layer > 0
         && (thing->rendering_flags & TRF_Invisible) == 0)
     {
@@ -11538,6 +13801,25 @@ static TbBool draw_work_room_object(const struct Thing *thing)
         const unsigned int rotation = terrain_variant_key(thing->mappos.x.stl.num, thing->mappos.y.stl.num, 65) & 3u;
         return queue_static_room_prop(&archives_decor[ArchivesClutterA + variant], layer,
             thing->mappos.x.val, thing->mappos.y.val, thing->mappos.z.val, rotation, 0.52f, 0.62f);
+    }
+    if (workshop_model && !(thing->rendering_flags & TRF_Invisible)
+        && (thing->model == ObjMdl_Anvil || thing->model == ObjMdl_WorkshopMachine || thing_is_workshop_crate(thing)))
+    {
+        const int x = thing->mappos.x.stl.num, y = thing->mappos.y.stl.num;
+        const struct SlabMap *slab = get_slabmap_for_subtile(x,y);
+        if (slab->kind == SlbT_WORKSHOP && slabmap_owner(slab) == thing->owner)
+        {
+            const int wx = thing->mappos.x.val, wy = thing->mappos.y.val, z = thing->mappos.z.val;
+            enum WorkshopPart part = WorkshopAnvil;
+            if (thing_is_workshop_crate(thing))
+                part = thing_is_trap_crate(thing) ? WorkshopGears : WorkshopBoards;
+            else if (thing->model == ObjMdl_WorkshopMachine && workshop_forge_at(x,y))
+                part = WorkshopForge;
+            const unsigned int rotation = terrain_variant_key(x,y,113) & 1u;
+            if (part == WorkshopForge)
+                project_fixture_light(wx,wy,z+115,0,0,1.18f,.58f);
+            return queue_workshop_prop(part,wx,wy,z,rotation,1.f,mesh_team_colour(thing->owner));
+        }
     }
     if (!render_work_rooms || (thing->rendering_flags & TRF_Invisible)
         || (thing->model != ObjMdl_TrainingPost && thing->model != ObjMdl_WorkshopMachine
@@ -11704,6 +13986,35 @@ static float lair_bed_height_scale(float scale)
     return 1.f + .45f * (scale - 1.f);
 }
 
+// Both costume and occupied bedding were authored around the same bed origin.
+static const struct Thing *avatar_sleep_station(const struct Thing *actor)
+{
+    if (!is_avatar_actor(actor) || !creature_is_sleeping(actor)
+        || (actor->rendering_flags & (TRF_Invisible | TRF_Transpar_Flags)))
+        return NULL;
+    const struct CreatureControl *ctrl = creature_control_get_from_thing(actor);
+    if (creature_control_invalid(ctrl))
+        return NULL;
+    const struct Thing *bed = thing_get(ctrl->lairtng_idx);
+    if (!thing_is_lair_totem(bed) || bed->lair.belongs_to != actor->index
+        || (bed->rendering_flags & TRF_Invisible) || bed->mappos.x.stl.num != actor->mappos.x.stl.num
+        || bed->mappos.y.stl.num != actor->mappos.y.stl.num)
+        return NULL;
+    const struct SlabMap *slab = get_slabmap_for_subtile(bed->mappos.x.stl.num, bed->mappos.y.stl.num);
+    if (!room_role_matches(slab_corresponding_room(slab->kind), RoRoF_LairStorage) || slabmap_owner(slab) != bed->owner)
+        return NULL;
+    return room_actor_model("avatar_rest") && room_actor_model("avatar_quilt") ? bed : NULL;
+}
+
+static TbBool queue_avatar_lair_piece(const char *name, const struct Thing *bed, unsigned int seed)
+{
+    const struct CreatureMesh *model = room_actor_model(name);
+    const float turn = get_gameturn();
+    const int yaw = ((bed->move_angle_xy + DEGREES_45) / DEGREES_90) * DEGREES_90;
+    return model && queue_device_model(model, bed->mappos.x.val, bed->mappos.y.val, bed->mappos.z.val,
+        yaw, seed, max(0.f, interpolate_synced(turn-1.f, turn)) + (seed & 63));
+}
+
 static TbBool draw_lair_bed(const struct Thing *thing)
 {
     if (!render_wall_materials || !thing_is_lair_totem(thing) || (thing->rendering_flags & TRF_Invisible) != 0)
@@ -11715,6 +14026,9 @@ static TbBool draw_lair_bed(const struct Thing *thing)
         return false;
     const unsigned int rotation = ((thing->move_angle_xy + DEGREES_45) / DEGREES_90) & 3u;
     const struct Thing *creature = thing_get(thing->lair.belongs_to);
+    if (is_avatar_actor(creature) && queue_avatar_lair_piece(
+            avatar_sleep_station(creature) == thing ? "avatar_quilt" : "avatar_bed", thing, creature->index))
+        return true;
     unsigned int material;
     struct CreatureLairSurface surface;
     const struct PropMeshPart *mesh = thing_is_creature(creature)
@@ -11726,7 +14040,7 @@ static TbBool draw_lair_bed(const struct Thing *thing)
             thing->mappos.x.val, thing->mappos.y.val, thing->mappos.z.val, rotation, scale, lair_bed_height_scale(scale)))
             return true;
     }
-    if (!render_lair_and_pen || slab->kind != SlbT_LAIR)
+    if (lair_decor || !render_lair_and_pen || slab->kind != SlbT_LAIR)
         return false;
     return queue_lair_pen_prop(LairBedA + (thing->model & 1u), thing->mappos.x.val, thing->mappos.y.val,
         thing->mappos.z.val, rotation, 0.42f, 0.69f);
@@ -11769,6 +14083,33 @@ static void place_sleeper_on_bed(const struct Thing *bed, unsigned int rotation,
     *z = bed->mappos.z.val + surface->height;
 }
 
+static TbBool draw_vault_hoard(const struct Thing *thing, int tier)
+{
+    const int x = thing->mappos.x.val, y = thing->mappos.y.val, z = thing->mappos.z.val;
+    const unsigned char team = mesh_team_colour(thing->owner);
+    // Keep the fronts visible from the starting camera. Each pile is a single
+    // gameplay object, even when it has multiple pieces on the same plinth.
+    const enum VaultPart main_part = tier >= 4 ? VaultChest : tier == 3 ? VaultBars : VaultBag;
+    static const float sizes[] = {1.f, .84f, .83f, .91f, .79f, 1.f};
+    // Scale the whole arrangement around the slab centre, including the
+    // sub-piles and plinth. Local offsets are in 1/256 subtile units.
+    const float scale = .75f;
+    const float size = scale * sizes[clamp(tier, 1, 5)];
+    const int dx = lroundf(scale * (tier == 2 ? -94 : tier == 4 ? -41 : 0));
+    const int dy = tier >= 4 ? lroundf(-44 * scale) : 0;
+    const int top = z + 20 + lroundf(24 * scale);
+    if (!queue_vault_piece(main_part, x+dx, y+dy, top, 0, size, size, team))
+        return false;
+    queue_vault_piece(VaultPlinth, x, y, z+20, 0, scale, scale, team);
+    if (tier == 2)
+        queue_vault_piece(VaultBag, x+lroundf(103*scale), y+lroundf(39*scale), top, 3, .68f*scale, .72f*scale, team);
+    if (tier >= 4)
+        queue_vault_piece(VaultBars, x+lroundf(115*scale), y+lroundf(170*scale), top, 0, .49f*scale, .49f*scale, team);
+    if (tier >= 5)
+        queue_vault_piece(VaultBag, x-lroundf(135*scale), y+lroundf(165*scale), top, 0, .58f*scale, .61f*scale, team);
+    return true;
+}
+
 static TbBool draw_treasury_hoard(const struct Thing *thing)
 {
     if (!render_treasury || !object_is_gold_hoard(thing) || thing->valuable.gold_stored <= 0
@@ -11779,6 +14120,8 @@ static TbBool draw_treasury_hoard(const struct Thing *thing)
     if (slab->kind != SlbT_TREASURE || slabmap_owner(slab) != thing->owner)
         return false;
     const int size = get_wealth_size_of_gold_hoard_object(thing);
+    if (nexus_treasury)
+        return draw_vault_hoard(thing, size);
     const enum TreasuryPart piece = size >= 4 ? TreasuryLargePile : size >= 3 ? TreasuryMediumPile : TreasurySmallPile;
     if (!queue_treasury_prop(piece, thing->mappos.x.val, thing->mappos.y.val, thing->mappos.z.val,
         terrain_variant_key(x, y, 41) & 3u, 1.f, 1.f))
@@ -12021,10 +14364,17 @@ static TbBool draw_wfto_thing(const struct Thing *thing, const struct Coord3d *p
         // Rooms with a central cage draw their bars around it instead.
         if (room_has_prison_cage(subtile_room_get(thing->mappos.x.stl.num, thing->mappos.y.stl.num)))
             return true;
+        if (prison_model && get_slabmap_for_subtile(pos->x.stl.num, pos->y.stl.num)->kind == SlbT_PRISON)
+            return queue_prison_prop(PrisonRail, subtile_coord_center(pos->x.stl.num), subtile_coord_center(pos->y.stl.num),
+                pos->z.val, pos->y.stl.num % STL_PER_SLB == 1, lens_mode == 0 && settings.video_cluedo_mode ? .36f : 1.f,
+                mesh_team_colour(thing->owner));
         if (pos->y.stl.num % STL_PER_SLB == 1 && pos->x.stl.num % STL_PER_SLB != 1)
             yaw += DEGREES_90;
         break;
     case WftoBanner:
+        // The guard post kit draws its own pennant on each slab.
+        if (guardpost_model && get_slabmap_for_subtile(pos->x.stl.num, pos->y.stl.num)->kind == SlbT_GUARDPOST)
+            return true;
         if (thing->owner != game.neutral_player_num)
             flags = MODEL_MATERIAL_TEAM + 1 + get_player_color_idx(thing->owner);
         break;
@@ -12058,6 +14408,99 @@ static void draw_wfto_potion_impact(const struct Thing *effect)
     queue_wfto_prop(prop, &pos, DEGREES_45, age * (DEGREES_90 / 5), 0.f, 1.f - age / 9.f, 0, 0.f);
 }
 
+
+// Only the flame swatch moves. Bend each rising section in model space
+// before projection, so the roots stay fixed to the coals at any camera angle.
+static void queue_heart_brazier(const struct PropMeshPart *part, int x, int y, int divisor,
+    int corner, unsigned char team, float seconds)
+{
+    if (poly_pool_end - getpoly < part->faces * prop_triangle_budget()
+        + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
+        return;
+    const float t = seconds + corner * 1.73f;
+    const float flicker = .64f*sinf(11.f*t) + .36f*sinf(17.f*t);
+    for (unsigned int i = 0; i < part->vertices; ++i)
+    {
+        const unsigned char *v = part->vertex_data + i * MeshVertexBytes;
+        float dx = (int16_t)mesh_word(v), dy = (int16_t)mesh_word(v + 2);
+        float dz = (int16_t)mesh_word(v + 4);
+        if (mesh_word(v + 6) >= 49152 && mesh_word(v + 8) >= 49152)
+        {
+            const float h = fmaxf(0.f, (dz - 234.f) / 256.f);
+            const int tongue = ((int)mesh_word(v + 6) - 49152) * 7 / 16384;
+            const float wave = 8.f*t - 6.5f*h + tongue*1.59f;
+            dz += h*(24.f*flicker + 41.f*sinf(13.f*t + tongue*3.5f));
+            dx += h*(31.f*sinf(wave) + 18.f*sinf(5.f*t + dy*.026f));
+            dy += h*(25.f*cosf(wave + .7f) + 12.f*sinf(14.f*t));
+        }
+        const float offsets_x[4] = {dx, -dy, -dx, dy};
+        const float offsets_y[4] = {dy, dx, -dy, -dx};
+        projected_props[i] = project_mesh_point(x + lroundf(offsets_x[corner]/divisor),
+            y + lroundf(offsets_y[corner]/divisor), COORD_PER_STL + 21/divisor + lroundf(dz/divisor));
+    }
+    const int light = get_subtile_lightness(&game.lish, coord_subtile(x), coord_subtile(y));
+    queue_prop_faces(part, projected_props, WallTextureHeartSteps, clamp(light + 1600, 5000, 12800), -3, team);
+    project_fixture_light(x,y,COORD_PER_STL + 322/divisor,0,0,.83f/divisor,1.08f+.16f*flicker);
+}
+
+static void queue_vault_walls(const struct PropMeshPart *panel, enum WallTextureLayer material,
+    int cx, int cy, int divisor, PlayerNumber owner, unsigned char team)
+{
+    // A full face belongs only on an existing fortified wall. The sandbox's
+    // open ring and the approaches to other rooms must stay walkable.
+    const int half_span = divisor == 1 ? 4 : 1;
+    static const int rotation[4] = {0, 2, 3, 1};
+    for (int side = 0; side < WallFaceCount; ++side)
+    {
+        const int dx = wall_neighbor[side][0], dy = wall_neighbor[side][1];
+        for (int i = 1-half_span; i < half_span; i += STL_PER_SLB)
+        {
+            const int sx = cx + dx*(half_span+1) + dy*i;
+            const int sy = cy + dy*(half_span+1) + dx*i;
+            if (subtile_coords_invalid(sx, sy))
+                continue;
+            const struct SlabMap *wall = get_slabmap_for_subtile(sx, sy);
+            const int h = visible_wall_height(sx, sy);
+            if (h < 2 || !slab_kind_is_fortified_wall(wall->kind) || (owner != PLAYER_NEUTRAL && owner != game.neutral_player_num && slabmap_owner(wall) != owner))
+                continue;
+            queue_scaled_prop_tinted(panel, material,
+                subtile_coord_center(sx)-dx*172, subtile_coord_center(sy)-dy*172, COORD_PER_STL,
+                rotation[side], 1.f, 1.f, (h-1)/4.f, team);
+        }
+    }
+}
+
+static void queue_heart_fittings(const struct Thing *heart, int divisor, float phase)
+{
+    static TbBool checked, ready;
+    static unsigned char data[64 * 1024];
+    static struct PropMeshPart fittings[2];
+    if (!checked)
+    {
+        ready = load_prop_parts("heart-fittings.dat", "KNHRFIT1", data, sizeof(data), fittings, 2, 0, NULL);
+        checked = true;
+        if (ready)
+            SYNCLOG("Loaded Dungeon Heart braziers and wall relief");
+    }
+    if (!ready)
+        return;
+
+    const int x = heart->mappos.x.val, y = heart->mappos.y.val;
+    const int cx = coord_subtile(x), cy = coord_subtile(y);
+    const int floor = COORD_PER_STL;
+    if (!(heart->rendering_flags & TRF_Invisible))
+        project_fixture_light(x,y,floor+494/divisor,0,0,1.65f/divisor,
+            .68f+.32f*(1.f-fabsf(2.f*phase-1.f)));
+    const int offset = HEART_BRAZIER_OFFSET / divisor; // Matches the surface grid in tools/heart/export.py
+    for (int j = 0; j < 4; ++j)
+    {
+        const int bx = x + (j & 1 ? offset : -offset), by = y + (j & 2 ? offset : -offset);
+        queue_heart_brazier(&fittings[0], bx, by, divisor, j, mesh_team_colour(heart->owner), corridor_lights.kit_time);
+    }
+
+    queue_vault_walls(&fittings[1], WallTextureHeartSteps, cx, cy, divisor, heart->owner, mesh_team_colour(heart->owner));
+}
+
 static void queue_dungeon_hearts(void)
 {
     const struct PropMeshPart *heart_model = get_dungeon_heart_mesh();
@@ -12086,12 +14529,121 @@ static void queue_dungeon_hearts(void)
         float phase = clamp(thing->anim_time, 0, 2303) / 4606.f;
         if ((int8_t)thing->heart.beat_direction < 0)
             phase = 1.f - phase;
-        queue_scenery_mesh_part(&heart_model[0], thing->mappos.x.val, thing->mappos.y.val, divisor, WallTextureHeartFloor, 0, 0, false);
-        queue_scenery_mesh_part(&heart_model[1], thing->mappos.x.val, thing->mappos.y.val, divisor, WallTextureHeartSteps, 0, 0, false);
+        const unsigned char heraldry = heart_kit ? mesh_team_colour(thing->owner) : 0;
+        queue_scenery_mesh_part(&heart_model[0], thing->mappos.x.val, thing->mappos.y.val, divisor, WallTextureHeartFloor, 0, heraldry, false);
+        queue_scenery_mesh_part(&heart_model[1], thing->mappos.x.val, thing->mappos.y.val, divisor, WallTextureHeartSteps, 0, heraldry, false);
         if ((thing->rendering_flags & TRF_Invisible) == 0)
             queue_scenery_mesh_part(&heart_model[2], thing->mappos.x.val, thing->mappos.y.val, divisor, WallTextureHeartCore,
                 phase, mesh_team_colour(thing->owner), false);
+        if (heart_kit)
+            queue_heart_fittings(thing, divisor, phase);
         rendered_rooms[rendered_room_count++] = footprint;
+    }
+}
+
+static int compare_mist_depth(const void *left, const void *right)
+{
+    const float *a = left, *b = right;
+    return (a[2] < b[2]) - (a[2] > b[2]);
+}
+
+// Project the moving centres with the same camera as the brass rings. The
+// particles belong to the frame only and consume no game things or RNG.
+static void queue_portal_mist(int cx, int cy, int divisor, unsigned char colour)
+{
+    const float time = corridor_lights.kit_time;
+    const float unit = COORD_PER_STL / (float)divisor;
+    for (int i = 0; i < 64 && corridor_lights.mist_count < PORTAL_MIST_LIMIT; ++i)
+    {
+        const float seed = i * 2.39996f;
+        const int strand = i % 3;
+        const float age = time * (strand == 2 ? .391f : .305f) + i * .618034f;
+        const float h = age - floorf(age);
+        const float swell = sinf(h * 3.141593f);
+        const float angle = 8.1f*h - 1.64f*time + 3.141593f*strand + .18f*sinf(seed);
+        const float radius = strand == 2 ? .14f*swell : (.12f+.578f*swell) * (1.f+.18f*cosf(seed));
+        const int x = cx + lroundf(unit*(radius*cosf(angle) + .12f*sinf(8.f*h+time)*h));
+        const int y = cy + lroundf(unit*(radius*sinf(angle) + .15f*cosf(6.f*h-time)*h));
+        const int z = COORD_PER_STL + lroundf(unit*(.53f+3.98f*h));
+        const struct EngineCoord p = project_mesh_point(x,y,z);
+        if (p.z < 32 || p.z >= Z_DRAW_DISTANCE_MAX)
+            continue;
+        const float scale = lens_mode != 0 ? (float)lens * COORD_PER_STL / p.z
+            : (float)(camera_zoom / pixel_size) * COORD_PER_STL / 65536.f;
+        const float width = strand == 0 ? 1.14f : (strand == 1 ? .86f : 1.f);
+        const float size = (.246f+.392f*swell+.131f*h+.062f*sinf(seed)) * width * scale / divisor;
+        if (p.view_width < -size || p.view_width > vec_window_width+size
+            || p.view_height < -size || p.view_height > vec_window_height+size)
+            continue;
+        float *dst = corridor_lights.mist[corridor_lights.mist_count++];
+        dst[0]=p.view_width; dst[1]=p.view_height; dst[2]=p.z; dst[3]=size;
+        dst[4]=seed; dst[5]=h; dst[6]=strand; dst[7]=colour;
+    }
+}
+
+// Share the depth-tested instanced particle pass. Styles 0..2 are portal
+// mist. Styles 3 and 4 are a gold or blue glint, 5 is the rising halo.
+static void queue_room_spark(int x, int y, int z, float radius, float seed, float age, int style)
+{
+    if (age <= 0.f || age >= 1.f || corridor_lights.mist_count >= PORTAL_MIST_LIMIT)
+        return;
+    const struct EngineCoord p = project_mesh_point(x,y,z);
+    if (p.z < 32 || p.z >= Z_DRAW_DISTANCE_MAX)
+        return;
+    const float scale = lens_mode ? (float)lens * COORD_PER_STL / p.z
+        : (float)(camera_zoom / pixel_size) * COORD_PER_STL / 65536.f;
+    const float size = max(2.f, radius*scale);
+    if (p.view_width < -size || p.view_width > vec_window_width+size
+        || p.view_height < -size || p.view_height > vec_window_height+size)
+        return;
+    float *dst = corridor_lights.mist[corridor_lights.mist_count++];
+    dst[0]=p.view_width; dst[1]=p.view_height; dst[2]=p.z; dst[3]=size;
+    dst[4]=seed; dst[5]=age; dst[6]=style; dst[7]=0;
+}
+
+static void queue_workshop_strike(const struct Thing *worker)
+{
+    const struct CreatureControl *ctrl = creature_control_get_from_thing(worker);
+    if (ctrl->workshop.job_stage != JobStage_Manufacturing || ctrl->instance_id != CrInst_SWING_WEAPON_SWORD)
+        return;
+    const int x = ctrl->workshop.stl_x, y = ctrl->workshop.stl_y;
+    const float elapsed = interpolate_synced(ctrl->inst_turn-1.f, ctrl->inst_turn) - ctrl->inst_action_turns;
+    if (elapsed <= 0.f || elapsed >= 8.f || get_slabmap_for_subtile(x,y)->kind != SlbT_WORKSHOP)
+        return;
+    const int wx = subtile_coord_center(x), wy = subtile_coord_center(y);
+    if (abs(worker->mappos.x.val-wx) > 430 || abs(worker->mappos.y.val-wy) > 430)
+        return;
+    const int z = worker->mappos.z.val + 336;
+    for (int i = 0; i < 9; ++i)
+    {
+        const float age = elapsed/(6.f+i%3);
+        const float a = 2.4f*i + worker->index;
+        const float r = age*(110+19*(i%5));
+        queue_room_spark(wx+lroundf(r*cosf(a)),wy+lroundf(r*sinf(a)),
+            z+lroundf(age*(335+55*(i%4)-564*age)),.093f,a,age,3);
+    }
+}
+
+static void queue_research_burst(const struct Thing *effect)
+{
+    const float duration = max(1, get_effect_model_stats(effect->model)->start_health);
+    const float t = (duration - effect->health + interpolate_time)/duration;
+    const int x = effect->mappos.x.val, y = effect->mappos.y.val, z = effect->mappos.z.val;
+    queue_room_spark(x,y,z+202,1.18f,0,t,5);
+    // Stagger launches along two counter-rotating helices. Their tips
+    // separate as they rise, leaving the new book stack visible underneath.
+    for (int i=0; i<56; ++i)
+    {
+        const float seed = i*2.399963f + effect->index*.137f;
+        const float age = (t-.58f*(i/55.f)) / (.34f+.08f*cosf(seed));
+        if (age <= 0.f || age >= 1.f)
+            continue;
+        const float turn = seed + (i&1 ? 1.f : -1.f)*age*3.7f;
+        const float spread = (.31f+.87f*age+.48f*sinf(3.14159f*age))*(1.f+.32f*sinf(seed));
+        const int px = x + lroundf(COORD_PER_STL*spread*cosf(turn));
+        const int py = y + lroundf(COORD_PER_STL*spread*sinf(turn));
+        const int pz = z + lroundf(COORD_PER_STL*(.39f+age*(2.31f+.72f*cosf(seed))));
+        queue_room_spark(px,py,pz,i%5 ? .172f : .32f,seed,age, i%3 ? 3 : 4);
     }
 }
 
@@ -12100,9 +14652,12 @@ static void queue_gateways(void)
     const struct PropMeshPart *gateway_model = get_gateway_mesh();
     if (gateway_model == NULL || !WorldViewRenderer_HasTerrainMaterial(WallTextureGatewayStones))
         return;
-    const ptrdiff_t budget = (gateway_model[0].faces + gateway_model[1].faces)
-        * prop_triangle_budget();
-    const float phase = (get_gameturn() % 50) / 50.f;
+    const TbBool original = gateway_model[PortalOrrery].faces != 0;
+    const int parts = original ? PortalWall : GatewayPartCount;
+    ptrdiff_t budget = 0;
+    for (int i = 0; i < parts; ++i)
+        budget += gateway_model[i].faces * prop_triangle_budget();
+    const float phase = original ? fmodf(corridor_lights.kit_time * .19f, 1.f) : (get_gameturn() % 50) / 50.f;
     unsigned int index = game.entrance_room_id;
     for (unsigned int visited = 0; index != 0 && visited < ROOMS_COUNT; ++visited)
     {
@@ -12115,13 +14670,29 @@ static void queue_gateways(void)
         if (room->kind != RoK_ENTRANCE || !room_mesh_footprint(room, x, y, SlbT_ENTRANCE, 0, &footprint))
             continue;
         const int divisor = footprint.x1 - footprint.x0 == 9 ? 1 : 3;
-        queue_scenery_mesh_part(&gateway_model[0], subtile_coord_center(x), subtile_coord_center(y), divisor, WallTextureGatewayFloor, phase, 0, false);
         const unsigned char colour = get_entrance_room_colour(room);
-        const unsigned char mesh_colour = colour < COLOURS_COUNT && colour != PLAYER_NEUTRAL ? colour + 1 : 0;
-        queue_scenery_mesh_part(&gateway_model[1], subtile_coord_center(x), subtile_coord_center(y), divisor, WallTextureGatewayStones,
-            phase, mesh_colour, false);
+        unsigned char mesh_colour = colour < COLOURS_COUNT && colour != PLAYER_NEUTRAL ? colour + 1 : 0;
+        if (original)
+        {
+            // Low nibble retains the smoke colour. Bits 4/5 select the portal
+            // shader and the transition to the next colour while unclaimed.
+            mesh_colour |= 16;
+            if (room->owner == game.neutral_player_num || room->owner == PLAYER_NEUTRAL)
+                mesh_colour |= 32;
+        }
+        for (int part = 0; part < parts; ++part)
+            queue_scenery_mesh_part(&gateway_model[part], subtile_coord_center(x), subtile_coord_center(y), divisor,
+                part == 0 ? WallTextureGatewayFloor : WallTextureGatewayStones, phase,
+                original || part != 0 ? mesh_colour : 0, false);
+        if (original)
+        {
+            queue_vault_walls(&gateway_model[PortalWall], WallTextureGatewayStones, x, y, divisor, room->owner, mesh_colour);
+            queue_portal_mist(subtile_coord_center(x),subtile_coord_center(y),divisor,mesh_colour);
+        }
         rendered_rooms[rendered_room_count++] = footprint;
     }
+    if (corridor_lights.mist_count > 1)
+        qsort(corridor_lights.mist, corridor_lights.mist_count, sizeof(corridor_lights.mist[0]), compare_mist_depth);
 }
 
 enum { DoorSceneryParts = 12 };
@@ -12390,6 +14961,31 @@ static void queue_casino_signs(const struct Camera *camera)
         struct Coord3d anchor;
         if (!casino_payout_anchor(room, &anchor) || !map_block_revealed(get_map_block_at(anchor.x.stl.num, anchor.y.stl.num), dungeon->owner))
             continue;
+        if (casino_model)
+        {
+            // The brass payout chest stands at the open edge, one subtile along
+            // from the opening, facing into the room. Its coin drawer stands
+            // open, heaped with gold, while the house is generous, and shut and
+            // padlocked while it keeps an edge.
+            const int cx = subtile_coord_center(slab_subtile_center(subtile_slab(anchor.x.stl.num)));
+            const int cy = subtile_coord_center(slab_subtile_center(subtile_slab(anchor.y.stl.num)));
+            const int dx = (anchor.x.val > cx) - (anchor.x.val < cx), dy = (anchor.y.val > cy) - (anchor.y.val < cy);
+            int side = WallFaceBack;
+            for (int i = 0; i < WallFaceCount; ++i)
+                if (wall_neighbor[i][0] == dx && wall_neighbor[i][1] == dy)
+                    side = i;
+            const int px = anchor.x.val - dy * COORD_PER_STL, py = anchor.y.val + dx * COORD_PER_STL;
+            queue_casino_kit_prop(room->casino_house_edge ? CasinoKitChestShut : CasinoKitChestOpen, px, py,
+                anchor.z.val, room_wall_prop_rotation[side], mesh_team_colour(room->owner));
+            // Clicking the chest toggles the payout, as with the original adjuster.
+            const struct EngineCoord centre = project_mesh_point(px, py, anchor.z.val + 128);
+            const struct EngineCoord end = project_mesh_point(px + abs(dy) * 96, py + abs(dx) * 96, anchor.z.val + 128);
+            const int size = max(16 * pixel_size, 2 * (abs(end.view_width - centre.view_width) + abs(end.view_height - centre.view_height)));
+            casino_signs[casino_sign_count++] = (struct CasinoSign){
+                local_state.engine_window_x + centre.view_width, local_state.engine_window_y + centre.view_height,
+                size, room->index};
+            continue;
+        }
         if (render_casino)
         {
             // The DK2 payout adjuster stands at the open edge facing into the room. Its
@@ -12438,17 +15034,45 @@ static void queue_room_meshes(void)
     render_wfto_terrain = WorldViewRenderer_HasTerrainMaterial(WallTextureBrimstoneTop);
     render_treasury = WorldViewRenderer_HasTerrainMaterial(WallTextureTreasuryGoldLarge) && load_treasury();
     render_lair_and_pen = WorldViewRenderer_HasTerrainMaterial(WallTexturePenProps) && load_lair_and_pen();
+    lair_decor = render_lair_and_pen ? get_lair_decor_mesh() : NULL;
+    roost_model = render_lair_and_pen ? get_roost_mesh() : NULL;
+    nexus_hatchery = roost_model != NULL;
     render_work_rooms = WorldViewRenderer_HasTerrainMaterial(WallTextureFoundryFire) && load_work_rooms();
     render_extra_rooms = WorldViewRenderer_HasTerrainMaterial(WallTextureAlchemyCauldron) && load_extra_rooms();
-    render_bridge_meshes = WorldViewRenderer_HasTerrainMaterial(WallTextureBridgeStoneMesh) && load_bridge_kits();
+    nexus_bridges = WorldViewRenderer_HasTerrainMaterial(WallTextureBridgeStoneMesh) && load_nexus_bridges();
+    render_bridge_meshes = WorldViewRenderer_HasTerrainMaterial(WallTextureBridgeStoneMesh) && (nexus_bridges || load_bridge_kits());
     render_nexus_rooms = WorldViewRenderer_HasTerrainMaterial(WallTextureCauldronRepeat) && load_nexus_rooms();
     render_nexus_room_surfaces = render_nexus_rooms && WorldViewRenderer_HasTerrainMaterial(WallTextureTavernOven)
         && load_nexus_room_surfaces();
     if (render_bridge_meshes)
         memset(bridge_draw_state, 0, sizeof(bridge_draw_state));
-    if (render_nexus_room_surfaces)
+    if (render_nexus_room_surfaces || nexus_treasury)
         memset(room_surface_draw_state, 0, sizeof(room_surface_draw_state));
-    if (render_work_rooms)
+    graveyard_model = WorldViewRenderer_HasTerrainMaterial(WallTextureCryptBones) ? get_graveyard_mesh() : NULL;
+    barracks_model = WorldViewRenderer_HasTerrainMaterial(WallTextureGarrisonDecor) ? get_barracks_mesh() : NULL;
+    guardpost_model = barracks_model && WorldViewRenderer_HasTerrainMaterial(WallTextureBridgeStoneMesh) ? get_guardpost_mesh() : NULL;
+    alchemy_model = guardpost_model && WorldViewRenderer_HasTerrainMaterial(WallTextureAlchemyClutter) ? get_alchemy_mesh() : NULL;
+    arena_model = alchemy_model && WorldViewRenderer_HasTerrainMaterial(WallTextureArenaConnector)
+        && WorldViewRenderer_HasTerrainMaterial(WallTextureArenaFloor) ? get_arena_mesh() : NULL;
+    den_model = arena_model && WorldViewRenderer_HasTerrainMaterial(WallTextureBeastDenGate)
+        && WorldViewRenderer_HasTerrainMaterial(WallTextureBeastDenFloor) ? get_den_mesh() : NULL;
+    spirit_model = den_model && WorldViewRenderer_HasTerrainMaterial(WallTextureSpiritChamberConnector)
+        && WorldViewRenderer_HasTerrainMaterial(WallTextureSpiritChamberFloor) ? get_spirit_mesh() : NULL;
+    tavern_model = spirit_model && WorldViewRenderer_HasTerrainMaterial(WallTextureTavernConnector)
+        && WorldViewRenderer_HasTerrainMaterial(WallTextureTavernFloor) ? get_tavern_mesh() : NULL;
+    casino_model = tavern_model && WorldViewRenderer_HasTerrainMaterial(WallTextureCasino)
+        && WorldViewRenderer_HasTerrainMaterial(WallTextureCasino + 1) ? get_casino_kit_mesh() : NULL;
+    // The Nexus Casino kit replaces the Dungeon Keeper 2 pieces.
+    if (casino_model)
+        render_casino = false;
+    temple_model = WorldViewRenderer_HasTerrainMaterial(WallTextureSanctuaryProps) ? get_temple_mesh() : NULL;
+    scavenger_model = WorldViewRenderer_HasTerrainMaterial(WallTextureBarracksRack) ? get_scavenger_mesh() : NULL;
+    workshop_model = WorldViewRenderer_HasTerrainMaterial(WallTextureFoundryAnvil) ? get_workshop_mesh() : NULL;
+    chamber_model = WorldViewRenderer_HasTerrainMaterial(WallTextureTortureConnector) ? get_chamber_mesh() : NULL;
+    prison_model = WorldViewRenderer_HasTerrainMaterial(WallTexturePrisonProps) ? get_prison_mesh() : NULL;
+    training_model = WorldViewRenderer_HasTerrainMaterial(WallTextureBarracksDummy) ? get_training_mesh() : NULL;
+    library_model = WorldViewRenderer_HasTerrainMaterial(WallTextureArchivesShelf) ? get_library_mesh() : NULL;
+    if (render_work_rooms && !library_model)
     {
         const int layer = WorldViewRenderer_ModelMaterialLayer("archives-study.png");
         archives_decor = get_archives_decor_mesh();
@@ -12533,10 +15157,55 @@ static void draw_obsidian_cap(struct EngineCoord *const corners[4], int x, int y
     draw_embedded_surface(&obsidian_parts[index], corners, WallFaceCount, WallTextureObsidianCap);
 }
 
+// The same parallel projection and frame as the cage, including camera zoom.
+// Each anchor holds viewport X/Y and bucket depth. The three W components
+// hold scale, radial falloff size (zero for wall lamps) and light intensity.
+static void project_fixture_light(int x, int y, int z, int dx, int dy, float radius, float intensity)
+{
+    if (lens_mode != 0 || corridor_lights.count >= CORRIDOR_LIGHT_LIMIT)
+        return;
+    const int gx = x + dx * (int)wall_torch.flame_forward;
+    const int gy = y + dy * (int)wall_torch.flame_forward;
+    const struct EngineCoord anchors[] = {
+        project_mesh_point(gx, gy, z),
+        project_mesh_point(x, y, z),
+        project_mesh_point(gx, gy, COORD_PER_STL),
+    };
+    const struct EngineCoord east = project_mesh_point(gx + COORD_PER_STL, gy, z);
+    const struct EngineCoord south = project_mesh_point(gx, gy + COORD_PER_STL, z);
+    const float scale = hypotf(east.view_width - anchors[0].view_width, south.view_width - anchors[0].view_width);
+    if (scale < 1 || anchors[0].view_width < -scale * 3 || anchors[0].view_width > vec_window_width + scale * 3
+        || anchors[0].view_height < -scale * 5 || anchors[0].view_height > vec_window_height + scale * 3)
+        return;
+    float *dest = corridor_lights.anchors + 12 * corridor_lights.count++;
+    for (int i = 0; i < 3; ++i)
+    {
+        *dest++ = anchors[i].view_width;
+        *dest++ = anchors[i].view_height;
+        *dest++ = anchors[i].z;
+        *dest++ = i == 0 ? scale : (i == 1 ? radius : intensity);
+    }
+}
+
 static void draw_wall_torch(const struct Coord3d *pos, struct BucketKindJontySprite *sprite)
 {
-    if (sprite == NULL || !load_wall_torch()
-        || poly_pool_end - getpoly < wall_torch.faces * prop_triangle_budget())
+    if (sprite == NULL || !load_wall_torch())
+        return;
+    // A watch wall or lab wall panel covers the wall. Its lit arrow slit or
+    // glowing reservoir replaces the torch. The torch's light object is kept.
+    const SlabKind torch_slab = get_slabmap_for_subtile(coord_subtile(pos->x.val), coord_subtile(pos->y.val))->kind;
+    if ((guardpost_model && torch_slab == SlbT_GUARDPOST) || (alchemy_model && torch_slab == SlbT_ALCHEMY_AREA)
+        || (arena_model && torch_slab == SlbT_ARENA) || (den_model && torch_slab == SlbT_BEAST_DEN)
+        || (spirit_model && torch_slab == SlbT_SPIRIT_CHAMBER) || (tavern_model && torch_slab == SlbT_TAVERN)
+        || (casino_model && torch_slab == SlbT_CASINO))
+    {
+        sprite->replacement_mesh = true;
+        return;
+    }
+    // Suppress the fire even if clipping or the polygon budget hides the lamp.
+    if (corridor_floor_atlas)
+        sprite->replacement_mesh = true;
+    if (poly_pool_end - getpoly < wall_torch.faces * prop_triangle_budget())
         return;
     const int x = coord_subtile(pos->x.val), y = coord_subtile(pos->y.val);
     const int dx = pos->x.val - subtile_coord(x, 0), dy = pos->y.val - subtile_coord(y, 0);
@@ -12576,6 +15245,14 @@ static void draw_wall_torch(const struct Coord3d *pos, struct BucketKindJontySpr
             base_x + outward_x * v->forward + outward_y * v->sideways,
             base_y + outward_y * v->forward - outward_x * v->sideways,
             cup_z + v->up);
+    }
+    if (corridor_floor_atlas)
+    {
+        // The centre of the glass sits half a subtile below the hook.
+        project_fixture_light(base_x, base_y, cup_z - COORD_PER_STL / 2, outward_x, outward_y, 0.f, 1.f);
+        // Keep per-vertex depth when the camera moves past a pier.
+        queue_prop_faces(&corridor_lamp, projected, WallTextureWallTorch, 8192, -16, 0);
+        return;
     }
     static const struct WallTextureRegion material = {.layer = WallTextureWallTorch};
     for (unsigned int i = 0; i < wall_torch.faces; ++i)
@@ -12670,41 +15347,163 @@ static float creature_model_yaw(const struct Thing *thing, float fixed_yaw)
     return yaw[idx];
 }
 
+// Projected size handles zoom in keeper view and distance in possession.
+// The last available level is still eligible after the close-up budget is spent.
+static const struct CreatureMesh *creature_detail(const struct CreatureMesh *base,
+    float pixels, unsigned int *quality)
+{
+    unsigned int level = pixels >= 240.f ? 0 : pixels >= 80.f ? 1 : 2;
+    if (base->lod_count == 1 && base->faces <= 12000 && pixels >= 80.f)
+        level = 0;
+    const ptrdiff_t available = poly_pool_end - getpoly - 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard);
+    for (level = min(level, base->lod_count); level <= base->lod_count; ++level)
+    {
+        const struct CreatureMesh *mesh = level == 0 ? base : &base->lods[level - 1];
+        if (level < base->lod_count && detailed_creature_faces + mesh->faces > 200000u)
+            continue;
+        if ((ptrdiff_t)mesh->faces * prop_triangle_budget() <= available)
+        {
+            *quality = pixels < 80.f || level >= 2 ? 0 : pixels < 240.f || level == 1 ? 1 : 2;
+            return mesh;
+        }
+    }
+    return NULL;
+}
+
+static float creature_pixels(const struct CreatureMesh *mesh, int x, int y, int z)
+{
+    if (mesh->height == 0)
+        return 0.f;
+    if (lens_mode == 0)
+        return mesh->height * (float)camera_zoom / (65536.f * pixel_size);
+    const struct EngineCoord center = project_mesh_point(x, y, z + (int)mesh->height / 2);
+    return mesh->height * (float)lens / max(32L, center.render_distance);
+}
+
 /** Draw a creature with its skinned model when it has one and the renderer has its texture.
  *  Returns false to keep the sprite. */
-static TbBool draw_creature_model(struct Thing *thing, int x, int y, int z, struct BucketKindJontySprite *sprite,
-    const struct CreatureLairSurface *surface, unsigned int bed_rotation)
+// Keep the engine's food lifecycle and capacity accounting intact. Only the
+// visual representation changes, including when a chicken is in the hand.
+static const struct CreatureMesh *food_chick_mesh(const struct Thing *thing)
 {
-    if (sprite == NULL || (thing->rendering_flags & (TRF_Invisible | TRF_Transpar_Flags)) != 0)
+    if (nexus_hatchery && thing_is_object(thing)
+        && (object_is_growing_food(thing) || object_is_infant_food(thing) || object_is_mature_food(thing)))
+        return creature_mesh_named("dk2_motherchick");
+    return NULL;
+}
+
+static float chick_scale(const struct Thing *thing)
+{
+    switch (thing->model)
+    {
+    case ObjMdl_ChickenGrowing: return .22f;
+    case ObjMdl_ChickenStb: return .27f;
+    case ObjMdl_ChickenWob: return .32f;
+    case ObjMdl_ChickenCrk: return .37f;
+    default: return .44f;
+    }
+}
+
+static TbBool draw_creature_model(struct Thing *thing, int x, int y, int z, struct BucketKindJontySprite *sprite,
+    const struct CreatureLairSurface *surface, unsigned int bed_rotation, const struct CreatureMesh *food)
+{
+    if (sprite == NULL || (thing->rendering_flags & TRF_Invisible) != 0)
         return false;
-    const struct CreatureMesh *mesh = creature_mesh_for_model(thing->model);
+    // Natural translucency (Ghost) uses the same coverage as room spirits.
+    // Spell invisibility keeps the renderer's visibility-aware sprite path.
+    const TbBool translucent = (thing->rendering_flags & TRF_Transpar_Flags) != 0;
+    if (translucent && (thing->class_id != TCls_Creature || creature_is_invisible(thing)
+        || !creature_stats_get_from_thing(thing)->transparency_flags))
+        return false;
+    if (!food && !translucent && is_avatar_actor(thing))
+    {
+        const struct Thing *bed = avatar_sleep_station(thing);
+        if (bed && queue_avatar_lair_piece("avatar_rest", bed, thing->index))
+        {
+            sprite->replacement_mesh = true;
+            return true;
+        }
+        const struct Thing *station = occupied_torture_station(thing);
+        if (station && creature_is_being_tortured(thing) && torture_device_for(thing))
+        {
+            const struct ChamberLift lift = chamber_lift(station);
+            const float turns = chamber_model ? lift.cycle_turns : avatar_station_turns(thing);
+            if ((!chamber_model || lift.device) && queue_device_model(room_actor_model("avatar_braced"),
+                x, y, z, station->move_angle_xy, thing->index, turns))
+            {
+                sprite->replacement_mesh = true;
+                return true;
+            }
+        }
+    }
+    const struct CreatureMesh *mesh = food ? food : creature_mesh_for_model(thing->model);
     if (mesh == NULL)
         return false;
     const int layer = WorldViewRenderer_ModelMaterialLayer(mesh->texture);
     if (layer <= 0 || WALL_TEXTURE_MODEL_BASE + layer > UINT16_MAX)
         return false;
-    if (poly_pool_end - getpoly < (ptrdiff_t)mesh->faces * prop_triangle_budget()
-        + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
+    const struct CreatureMesh *base = mesh;
+    unsigned int quality;
+    mesh = creature_detail(base, creature_pixels(base, x, y, z), &quality);
+    if (mesh == NULL)
         return false;
     float progress;
-    const int clip = creature_mesh_clip_for_thing(mesh, thing, &progress);
+    int clip;
+    if (food)
+    {
+        const TbBool walking = thing->mappos.x.val != thing->previous_mappos.x.val
+            || thing->mappos.y.val != thing->previous_mappos.y.val;
+        clip = creature_mesh_find_clip(mesh, walking ? "Walk" : "Idle");
+        if (clip < 0)
+            return false;
+        progress = creature_mesh_time_progress(mesh, clip, thing->index);
+    }
+    else
+        clip = creature_mesh_clip_for_thing(mesh, thing, &progress);
     if (clip < 0)
         return false;
+    const struct Thing *station = NULL;
+    if (!food && surface == NULL && thing->class_id == TCls_Creature
+        && creature_is_being_tortured_including_kinky(thing) && torture_device_for(thing) != NULL)
+    {
+        station = occupied_torture_station(thing);
+        clip = torture_transition_clip(mesh, station, clip);
+        if (station && chamber_model && strcasecmp(mesh->clip[clip].name, "TortureDevice") == 0)
+        {
+            const int mounting = creature_mesh_find_clip(mesh, "TortureLift");
+            if (mounting >= 0)
+            {
+                const struct ChamberLift lift = chamber_lift(station);
+                if (lift.seated < 1.f)
+                {
+                    clip = mounting;
+                    progress = lift.seated;
+                }
+                else
+                    progress = device_phase(mesh, clip, thing->index, lift.cycle_turns);
+            }
+        }
+    }
     static float posed[CreatureMeshMaxVertices][3];
-    static struct EngineCoord projected[CreatureMeshMaxVertices];
-    static unsigned char faces[CreatureMeshMaxFaces * MeshFaceBytes];
+    struct EngineCoord *projected = creature_projection;
+    unsigned char *faces = creature_faces;
     creature_mesh_pose(mesh, clip, progress, posed);
-    float fixed_yaw = -1.f, scale = 1.f;
+    float fixed_yaw = -1.f, scale = food ? chick_scale(thing) : 1.f;
     float origin[3] = {0};
     if (surface != NULL)
     {
-        const struct SleepPoseShape *shape = sleep_pose_shape(mesh, clip);
+        const struct SleepPoseShape *shape = sleep_pose_shape(base, clip);
         fixed_yaw = fmodf((bed_rotation + surface->head_turn) * DEGREES_90 - shape->head_angle + DEGREES_360,
             (float)DEGREES_360);
         memcpy(origin, shape->origin, sizeof(origin));
         scale = surface->perch ? .68f : max(.45f, sleeper_fit(shape, surface));
         if (surface->perch)
             origin[2] += 80.f; // The tapered tail hangs down in front of the perch.
+    }
+    if (station != NULL)
+    {
+        fixed_yaw = (float)(station->move_angle_xy & ANGLE_MASK);
+        scale = TORTURE_DEVICE_OCCUPANT_SCALE;
     }
     // Models face north (negative map Y) at angle zero, like move_angle_xy.
     const float yaw = creature_model_yaw(thing, fixed_yaw) * (float)(2.0 * M_PI / DEGREES_360);
@@ -12715,6 +15514,13 @@ static TbBool draw_creature_model(struct Thing *thing, int x, int y, int z, stru
         posed[i][0] = cs * px - sn * py;
         posed[i][1] = sn * px + cs * py;
         posed[i][2] = (posed[i][2] - origin[2]) * scale;
+    }
+    if (mesh->cloth != NULL && quality > 0 && surface == NULL && thing->index > 0)
+        kfx_cloth_step(mesh->cloth, posed, thing->index, thing->creation_turn, get_time_tick_ns(), x, y, z, quality);
+    if (base->lod_count > 0 && mesh != &base->lods[base->lod_count - 1])
+        detailed_creature_faces += mesh->faces;
+    for (unsigned int i = 0; i < mesh->vertices; ++i)
+    {
         projected[i] = project_mesh_point(x + lroundf(posed[i][0]), y + lroundf(posed[i][1]), z + lroundf(posed[i][2]));
     }
     // Simple key light from above and in front of the default camera, two-sided.
@@ -12735,7 +15541,7 @@ static TbBool draw_creature_model(struct Thing *thing, int x, int y, int z, stru
     const struct PropMeshPart part = {mesh->vertices, mesh->faces, 0, mesh->vertex_data, faces, NULL};
     const int light = get_subtile_lightness(&game.lish, coord_subtile(x), coord_subtile(y));
     queue_prop_faces(&part, projected, (enum WallTextureLayer)(WALL_TEXTURE_MODEL_BASE + layer),
-        clamp(light + 2400, 6000, 14000), 0, 0);
+        clamp(light + 2400, 6000, 14000), 0, translucent ? MODEL_MATERIAL_TRANSLUCENT : 0);
     sprite->replacement_mesh = true;
     return true;
 }
@@ -12800,8 +15606,8 @@ static void extend_screen_model_depth(struct ScreenModelView *view, const float 
 static void queue_screen_model(const struct CreatureMesh *mesh, const float (*posed)[3], int layer,
     const struct ScreenModelView *view, unsigned char glow)
 {
-    static struct EngineCoord projected[CreatureMeshMaxVertices];
-    static unsigned char faces[CreatureMeshMaxFaces * MeshFaceBytes];
+    struct EngineCoord *projected = creature_projection;
+    unsigned char *faces = creature_faces;
     const float span = max(view->far - view->near, 1.f);
     for (unsigned int i = 0; i < mesh->vertices; ++i)
     {
@@ -13151,7 +15957,11 @@ static TbBool draw_held_thing_model(void)
     if (lens_mode != 0 || !render_wall_materials || get_user_view_type(get_displayed_user()) != PVT_DungeonTop)
         return false;
     struct Thing *thing = get_held_thing_view(get_displayed_user());
-    if (thing == NULL || (thing->rendering_flags & TRF_Invisible) != 0)
+    if (thing == NULL)
+        return false;
+    const struct CreatureMesh *food = food_chick_mesh(thing);
+    // Held food leaves the map and is marked invisible by place_thing_in_limbo.
+    if ((thing->rendering_flags & TRF_Invisible) && !(food && (thing->alloc_flags & TAlF_IsInLimbo)))
         return false;
     int32_t cursor_x, cursor_y;
     if (!get_gameplay_cursor_position(&cursor_x, &cursor_y) || local_state.display_needs_update || game.small_map_state == 2
@@ -13159,63 +15969,99 @@ static TbBool draw_held_thing_model(void)
         return false;
 
     const enum WftoProp prop = wfto_prop_for_thing(thing);
-    if ((prop == WftoPiglet || prop == WftoBook || prop == WftoSpecial || prop == WftoSpirit || prop == WftoWraith)
+    if (!food && (prop == WftoPiglet || prop == WftoBook || prop == WftoSpecial || prop == WftoSpirit || prop == WftoWraith)
         && draw_held_wfto_prop(thing, prop, cursor_x, cursor_y))
         return true;
-    if (thing->class_id != TCls_Creature || creature_under_spell_effect(thing, CSAfF_Chicken))
+    if (!food && (thing->class_id != TCls_Creature || creature_under_spell_effect(thing, CSAfF_Chicken)))
         return false;
-    const struct CreatureMesh *mesh = creature_mesh_for_model(thing->model);
+    const struct CreatureMesh *mesh = food ? food : creature_mesh_for_model(thing->model);
     if (mesh == NULL)
         return false;
     int clip = creature_mesh_find_clip(mesh, "Grab");
     if (clip < 0)
         clip = creature_mesh_find_clip(mesh, "PowerGrab");
     const int layer = clip < 0 ? 0 : WorldViewRenderer_ModelMaterialLayer(mesh->texture);
-    if (layer <= 0 || WALL_TEXTURE_MODEL_BASE + layer > UINT16_MAX
-        || poly_pool_end - getpoly < (ptrdiff_t)mesh->faces * prop_triangle_budget() + 64 * (ptrdiff_t)sizeof(struct BucketKindPolygonStandard))
+    if (layer <= 0 || WALL_TEXTURE_MODEL_BASE + layer > UINT16_MAX)
         return false;
-    const struct PickedUpOffset *offset = get_creature_picked_up_offset(thing);
-    const float anchor_x = (cursor_x + scale_ui_value(offset->delta_x * global_hand_scale) - local_state.engine_window_x) / (float)pixel_size;
-    const float anchor_y = (cursor_y + scale_ui_value(offset->delta_y * global_hand_scale) - local_state.engine_window_y) / (float)pixel_size;
-    held_anchor_y = anchor_y;
+    unsigned int quality;
+    const float pixels = mesh->height * (scale_ui_value(80 * global_hand_scale) / 300.f) / pixel_size;
+    mesh = creature_detail(mesh, pixels, &quality);
+    if (mesh == NULL)
+        return false;
+    const struct PickedUpOffset *offset = food ? NULL : get_creature_picked_up_offset(thing);
+    const float anchor_x = (cursor_x + scale_ui_value((food ? 11 : offset->delta_x) * global_hand_scale) - local_state.engine_window_x) / (float)pixel_size;
+    const float anchor_y = (cursor_y + scale_ui_value((food ? 56 : offset->delta_y) * global_hand_scale) - local_state.engine_window_y) / (float)pixel_size;
     static float posed[CreatureMeshMaxVertices][3];
-    static struct EngineCoord projected[CreatureMeshMaxVertices];
-    static unsigned char faces[CreatureMeshMaxFaces * MeshFaceBytes];
-    creature_mesh_pose(mesh, clip, creature_mesh_time_progress(mesh, clip, thing->index), posed);
+    struct EngineCoord *projected = creature_projection;
+    unsigned char *faces = creature_faces;
     // Seen from the front, slightly from above and turned a little, like the held sprites.
     const float yaw = 0.45f, tilt = 0.35f;
     const float cy = cosf(yaw), sy = sinf(yaw), ct = cosf(tilt), st = sinf(tilt);
-    float top = -1e9f, bottom = 1e9f, deepest = -1e9f, nearest = 1e9f;
-    for (unsigned int i = 0; i < mesh->vertices; ++i)
+    struct ScreenModelView view = {
+        .right = {cy, sy, 0}, .up = {-sy * st, cy * st, ct}, .fwd = {-sy * ct, cy * ct, -st},
+        .near = FLT_MAX, .far = -FLT_MAX,
+    };
+    static struct {
+        const struct CreatureMesh *mesh;
+        int clip;
+        unsigned int vertex;
+        float x, below_top;
+    } grip;
+    if (grip.mesh != mesh || grip.clip != clip)
     {
-        const float x = cy * posed[i][0] - sy * posed[i][1], y = sy * posed[i][0] + cy * posed[i][1], z = posed[i][2];
-        posed[i][0] = -x;                 // screen right
-        posed[i][1] = z * ct + y * st;    // screen up
-        posed[i][2] = y * ct - z * st;    // away from the viewer
-        top = max(top, posed[i][1]);
-        bottom = min(bottom, posed[i][1]);
-        deepest = max(deepest, posed[i][2]);
-        nearest = min(nearest, posed[i][2]);
+        // Pick a central contact in the first grab frame. Wings and antennae can
+        // change the silhouette every frame, but the hand should stay on this vertex.
+        pose_screen_model(mesh, clip, 0.f, &view, NULL, posed);
+        float top = -FLT_MAX, bottom = FLT_MAX;
+        for (unsigned int i = 0; i < mesh->vertices; ++i)
+        {
+            top = max(top, posed[i][1]);
+            bottom = min(bottom, posed[i][1]);
+        }
+        const float grip_height = top - 0.07f * (top - bottom);
+        float left = FLT_MAX, right = -FLT_MAX;
+        for (unsigned int i = 0; i < mesh->vertices; ++i)
+        {
+            if (posed[i][1] >= grip_height)
+            {
+                left = min(left, posed[i][0]);
+                right = max(right, posed[i][0]);
+            }
+        }
+        const float center = (left + right) * 0.5f;
+        float nearest = FLT_MAX;
+        for (unsigned int i = 0; i < mesh->vertices; ++i)
+        {
+            const float dx = posed[i][0] - center, dy = posed[i][1] - top;
+            const float lateral = mesh->unit * (int16_t)mesh_word(mesh->vertex_data + i * MeshVertexBytes);
+            const float distance = dx * dx + dy * dy + lateral * lateral;
+            if (distance < nearest)
+            {
+                nearest = distance;
+                grip.vertex = i;
+            }
+        }
+        grip.mesh = mesh;
+        grip.clip = clip;
+        grip.x = posed[grip.vertex][0];
+        grip.below_top = top - posed[grip.vertex][1];
     }
     // Imp-sized (300 map units) creatures match the size of their held sprites.
-    const float scale = scale_ui_value(80 * global_hand_scale) / (float)pixel_size / 300.f;
-    const float span = max(deepest - nearest, 1.f);
-    const float grip_height = top - 0.07f * (top - bottom);
-    float grip_left = 1e9f, grip_right = -1e9f;
+    const float scale = (food ? chick_scale(thing) : 1.f) * scale_ui_value(80 * global_hand_scale) / (float)pixel_size / 300.f;
+    held_anchor_x = anchor_x + grip.x * scale;
+    held_anchor_y = anchor_y + grip.below_top * scale;
+    pose_screen_model(mesh, clip, creature_mesh_time_progress(mesh, clip, thing->index), &view, NULL, posed);
+    extend_screen_model_depth(&view, posed, mesh->vertices);
+    const float span = max(view.far - view.near, 1.f);
+    const float *contact = posed[grip.vertex];
     for (unsigned int i = 0; i < mesh->vertices; ++i)
     {
-        if (posed[i][1] >= grip_height)
-        {
-            grip_left = min(grip_left, posed[i][0]);
-            grip_right = max(grip_right, posed[i][0]);
-        }
         struct EngineCoord *p = &projected[i];
         memset(p, 0, sizeof(*p));
-        p->view_width = lroundf(anchor_x + posed[i][0] * scale);
-        p->view_height = lroundf(anchor_y + (top - posed[i][1]) * scale);
-        p->z = 20 + lroundf(40.f * (posed[i][2] - nearest) / span);
+        p->view_width = lroundf(held_anchor_x + (posed[i][0] - contact[0]) * scale);
+        p->view_height = lroundf(held_anchor_y + (contact[1] - posed[i][1]) * scale);
+        p->z = 20 + lroundf(40.f * (posed[i][2] - view.near) / span);
     }
-    held_anchor_x = anchor_x + 0.5f * (grip_left + grip_right) * scale;
     const float lx = -0.35f, ly = 0.55f, lz = -0.76f; // light from upper left, toward the screen
     for (unsigned int i = 0; i < mesh->faces; ++i)
     {
@@ -13245,7 +16091,57 @@ static void do_map_who_for_thing(struct Thing *thing)
     int render_pos_x = interp.mappos.x.val;
     int render_pos_y = interp.mappos.z.val;
     int render_pos_z = interp.mappos.y.val;
-    const int render_floorpos = interp.floor_height;
+    if (chamber_model && thing->class_id == TCls_Creature && creature_is_being_tortured_including_kinky(thing))
+    {
+        const struct CreatureControl *ctrl = creature_control_get_from_thing(thing);
+        const struct Thing *station = thing_get(ctrl->tortured.assigned_torturer);
+        if (thing_exists(station) && station->class_id == TCls_Object && station->model == ObjMdl_Torturer
+            && station->torturer.belongs_to == thing->index && (station->rendering_flags & TRF_Invisible))
+        {
+            render_pos_x = station->mappos.x.val;
+            render_pos_z = station->mappos.y.val;
+            const struct ChamberLift lift = chamber_lift(station);
+            render_pos_y = interp.floor_height + lift.suspension;
+            // Device clips carry the deck height: settle onto the device's base, not its surface.
+            if (torture_device_for(thing) != NULL && occupied_torture_station(thing) == station)
+            {
+                const struct CreatureMesh *actor = creature_mesh_for_model(thing->model);
+                if (is_avatar_actor(thing) && lift.device)
+                    render_pos_y = interp.floor_height + lift.deck + 21;
+                else if (actor && creature_mesh_find_clip(actor, "TortureLift") >= 0)
+                {
+                    // The bow on the actor rig follows the rising deck relative to this suspension.
+                    render_pos_y = interp.floor_height + lroundf((lift.device ? 291.f : lift.suspension) * (1.f - lift.seated) + 21.f * lift.seated);
+                }
+                else
+                    render_pos_y += 21 - TORTURE_SHARED_SURFACE;
+            }
+        }
+    }
+    else if (!chamber_model && thing->class_id == TCls_Creature)
+    {
+        // Without the Nexus chamber the device stands on the floor at the station.
+        const struct Thing *station = occupied_torture_station(thing);
+        const struct CreatureMesh *device = station ? torture_device_for(thing) : NULL;
+        if (device != NULL && queue_device_model(device, station->mappos.x.val, station->mappos.y.val,
+            interp.floor_height, station->move_angle_xy, thing->index, is_avatar_actor(thing) ? avatar_station_turns(thing) : -1.f))
+        {
+            render_pos_x = station->mappos.x.val;
+            render_pos_z = station->mappos.y.val;
+            render_pos_y = interp.floor_height;
+        }
+    }
+    int render_floorpos = interp.floor_height;
+    // rendered_column_mask flattens native Temple, Barracks and Guard Post steps to one subtile.
+    // Preserve the creature's height above the floor, including during a drop.
+    const SlabKind standing_on = get_slabmap_for_subtile(coord_subtile(render_pos_x),coord_subtile(render_pos_z))->kind;
+    if (thing->class_id == TCls_Creature && render_floorpos > COORD_PER_STL
+        && ((temple_model && standing_on == SlbT_TEMPLE) || (barracks_model && standing_on == SlbT_BARRACKS)
+            || (guardpost_model && standing_on == SlbT_GUARDPOST)))
+    {
+        render_pos_y -= render_floorpos - COORD_PER_STL;
+        render_floorpos = COORD_PER_STL;
+    }
     unsigned int bed_rotation = 0;
     struct CreatureLairSurface surface;
     const struct Thing *bed = sleeping_lair_bed(thing, &bed_rotation, &surface);
@@ -13299,10 +16195,13 @@ static void do_map_who_for_thing(struct Thing *thing)
             if (render_wall_materials && thing_is_object(thing) && thing->model == ObjMdl_Torch
                 && get_object_model_stats(thing->model)->flame.animation_id > 0)
                 draw_wall_torch(&interp.mappos, sprite);
-            if (render_wall_materials && sprite != NULL && draw_wfto_thing(thing, &interp.mappos))
+            const struct CreatureMesh *food = render_wall_materials && sprite != NULL ? food_chick_mesh(thing) : NULL;
+            if (food != NULL)
+                draw_creature_model(thing, render_pos_x, render_pos_z, render_pos_y, sprite, NULL, 0, food);
+            else if (render_wall_materials && sprite != NULL && draw_wfto_thing(thing, &interp.mappos))
                 sprite->replacement_mesh = true;
             else if (thing->class_id == TCls_Creature || thing->class_id == TCls_DeadCreature)
-                draw_creature_model(thing, render_pos_x, render_pos_z, render_pos_y, sprite, bed ? &surface : NULL, bed_rotation);
+                draw_creature_model(thing, render_pos_x, render_pos_z, render_pos_y, sprite, bed ? &surface : NULL, bed_rotation, NULL);
         }
         break;
     case ODC_DrawAtOrigin:
@@ -13471,12 +16370,41 @@ static void draw_thing_on_map_block(struct Thing *thing, struct Map *mapblk, str
                 return;
         }
     }
+    // A buried creature remains part of the room inventory. Render its
+    // memorial instead of leaving the corpse above ground beside the stone.
+    if (graveyard_model && frontview_cam == NULL
+        && ((thing->class_id == TCls_Object && (thing->model == ObjMdl_Gravestone || thing->model == ObjMdl_Torch))
+            || (thing->class_id == TCls_DeadCreature && corpse_laid_to_rest(thing)))
+        && get_slabmap_for_subtile(thing->mappos.x.stl.num,thing->mappos.y.stl.num)->kind == SlbT_GRAVEYARD)
+        return;
     if (render_nexus_rooms && thing->class_id == TCls_Object && thing->model == ObjMdl_Gravestone
         && get_slabmap_for_subtile(thing->mappos.x.stl.num, thing->mappos.y.stl.num)->kind == SlbT_SPIRIT_CHAMBER)
         return;
     if (frontview_cam != NULL) {
         draw_frontview_thing_on_element(thing, mapblk, frontview_cam);
         return;
+    }
+    if (workshop_model && thing->class_id == TCls_Creature && thing->active_state == CrSt_Manufacturing)
+        queue_workshop_strike(thing);
+    if (library_model && thing->class_id == TCls_Effect && thing->model == TngEff_ResearchComplete)
+    {
+        queue_research_burst(thing);
+        return;
+    }
+    if (library_model && thing->class_id == TCls_EffectElem && thing->shot_effect.parent_class_id == TCls_Effect
+        && thing->model >= TngEffElm_WhiteSparklesSmall && thing->model <= TngEffElm_BlueSparklesLarge)
+    {
+        const ThingModel source = thing->shot_effect.parent_model;
+        if (source == TngEff_ResearchComplete)
+            return;
+        if (source >= TngEff_RoomSparkeSmall && source <= TngEff_RoomSparkeLarge)
+        {
+            const struct ThingInterpolateResult interp = interpolate_thing(thing);
+            const float turns = get_gameturn()-thing->creation_turn + interpolate_time;
+            queue_room_spark(interp.mappos.x.val,interp.mappos.y.val,interp.mappos.z.val+80,
+                .147f,thing->index,turns/max(1.f,turns+thing->health),3+(thing->index&1));
+            return;
+        }
     }
     if (render_wall_materials && thing->class_id == TCls_Effect)
         draw_wfto_potion_impact(thing);
@@ -13493,7 +16421,8 @@ static void draw_thing_on_map_block(struct Thing *thing, struct Map *mapblk, str
     {
         const int x = thing->mappos.x.stl.num, y = thing->mappos.y.stl.num;
         const struct RenderedRoomMesh *room = rendered_room_at(x, y);
-        if (thing->model != 0 && ((room != NULL && room->kind == RoK_ENTRANCE)
+        if (thing->model != 0 && ((room != NULL && (room->kind == RoK_ENTRANCE
+            || (heart_kit && room->kind == RoK_DUNGHEART)))
             || room_kit_for_floor(get_slabmap_for_subtile(x, y)->kind) != NULL))
         {
             for (int color = 0; color < COLOURS_COUNT; ++color)

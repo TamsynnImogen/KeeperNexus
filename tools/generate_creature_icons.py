@@ -86,11 +86,17 @@ def model_asset(code, directories):
 def read_model(path):
     data = path.read_bytes()
     magic, vertices, triangles, _, _, texture = struct.unpack_from("<8sHHHH32s", data)
-    if magic not in (b"KNCRMD01", b"KNCRMD02"):
+    offset = 48
+    if magic == b"KNCRMD03":
+        vertices, triangles = struct.unpack_from("<II", data, offset)
+        offset += 8
+    elif magic not in (b"KNCRMD01", b"KNCRMD02"):
         raise ValueError(f"unsupported mesh {path}")
-    records = np.frombuffer(data, dtype="<u2", count=vertices * 5, offset=48).reshape(-1, 5)
+    records = np.frombuffer(data, dtype="<u2", count=vertices * 5, offset=offset).reshape(-1, 5)
     points = records[:, :3].view("<i2").astype(np.float32)
-    faces_offset = 48 + vertices * (18 if magic == b"KNCRMD01" else 10)
+    if magic == b"KNCRMD03":
+        points /= 16
+    faces_offset = offset + vertices * (10 if magic == b"KNCRMD02" else 18)
     faces = np.frombuffer(data, dtype="<u2", count=triangles * 3, offset=faces_offset).reshape(-1, 3)
     texture = path.with_name(texture.rstrip(b"\0").decode())
     with Image.open(texture) as source:

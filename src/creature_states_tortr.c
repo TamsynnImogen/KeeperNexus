@@ -214,6 +214,10 @@ long process_torture_visuals(struct Thing *creatng, struct Room *room, CreatureJ
             set_creature_instance(creatng, CrInst_TORTURED, 0, 0);
         }
         if (thing_exists(sectng)) {
+            // The station is reserved while walking. Timestamp the first
+            // occupied turn so its lift animation survives camera changes.
+            if (!(sectng->rendering_flags & TRF_Invisible))
+                cctrl->tortured.state_start_turn = get_gameturn();
             sectng->rendering_flags |= TRF_Invisible;
         } else {
             ERRORLOG("No device for torture");

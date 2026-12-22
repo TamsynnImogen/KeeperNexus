@@ -76,6 +76,7 @@ TbBool creature_can_navigate_to_f(const struct Thing *thing, struct Coord3d *pos
 TbBool creature_can_navigate_to_with_storage_f(const struct Thing *crtng, const struct Coord3d *pos, NaviRouteFlags flags, const char *func_name);
 #define creature_can_navigate_to_with_storage(crtng,pos,flags) creature_can_navigate_to_with_storage_f(crtng,pos,flags,__func__)
 TbBool creature_can_get_to_dungeon_heart(struct Thing *thing, PlayerNumber plyr_idx);
+TbBool find_reachable_player_heart_approach(struct Thing *creature, PlayerNumber player, struct Coord3d *pos);
 struct Coord3d dungeon_heart_approach_point(const struct Thing *heart, const struct Coord3d *from);
 TbBool find_reachable_heart_approach(struct Thing *creature, const struct Thing *heart, struct Coord3d *pos, NaviRouteFlags flags);
 TbBool setup_person_move_to_heart(struct Thing *creature, const struct Thing *heart, NaviRouteFlags flags);

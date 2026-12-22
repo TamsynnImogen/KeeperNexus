@@ -19,6 +19,7 @@
 #include "pre_inc.h"
 #include "creature_states.h"
 #include "nexus_casino.h"
+#include "nexus_tavern.h"
 #include "globals.h"
 
 #include "bflib_math.h"
@@ -90,6 +91,7 @@
 #include "local_hand.h"
 #include "keeperfx.hpp"
 #include "kfx/ai/TargetSearchProbe.h"
+#include "room_arena.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -311,6 +313,11 @@ const struct NamedCommand process_func_commands[] = {
     {"creature_save_unconscious_creature",         136},
     {"at_casino_room",                            137},
     {"gambling_in_casino",                        138},
+    {"imp_takes_tavern_food",                     139},
+    {"imp_delivers_tavern_food",                  140},
+    {"creature_eating_at_tavern",                 141},
+    {"creature_to_tavern_spit",                   142},
+    {"roasting_at_tavern",                        143},
     {NULL,                                           0},
 };
 
@@ -454,6 +461,11 @@ const CreatureStateFunc1 process_func_list[] = {
     creature_save_unconscious_creature,
     at_casino_room,
     gambling_in_casino,
+    imp_takes_tavern_food,
+    imp_delivers_tavern_food,
+    creature_eating_at_tavern,
+    creature_to_tavern_spit,
+    roasting_at_tavern,
 };
 
 const struct NamedCommand cleanup_func_commands[] = {
@@ -824,7 +836,8 @@ TbBool creature_is_doing_anger_job(const struct Thing *thing)
 TbBool creature_is_doing_garden_activity(const struct Thing *thing)
 {
     CrtrStateId i = get_creature_state_besides_interruptions(thing);
-    if ((i == CrSt_CreatureEat) || (i == CrSt_CreatureEatingAtGarden) || (i == CrSt_CreatureToGarden) || (i == CrSt_CreatureArrivedAtGarden))
+    if ((i == CrSt_CreatureEat) || (i == CrSt_CreatureEatingAtGarden) || (i == CrSt_CreatureToGarden) || (i == CrSt_CreatureArrivedAtGarden)
+        || (i == CrSt_CreatureEatingAtTavern))
         return true;
     return false;
 }
@@ -2713,6 +2726,10 @@ TbBool find_random_valid_position_for_thing_in_room_avoiding_object(struct Thing
     }
     struct RoomConfigStats* roomst = get_room_kind_stats(room->kind);
     long selected = THING_RANDOM(thing, room->slabs_count);
+    // Each grave has a solid marker. Use the same collision radius as
+    // movement so the adjacent subtiles remain valid for delivery and spawning.
+    if (room->kind == RoK_GRAVEYARD && thing_is_creature(thing))
+        nav_sizexy = thing_nav_sizexy(thing) / 2;
     unsigned long n = 0;
     long i = room->slabs_list;
     // Get the selected index
@@ -2776,7 +2793,7 @@ TbBool find_random_valid_position_for_thing_in_room_avoiding_object(struct Thing
             if ((roomst->storage_height < 0) || (get_floor_filled_subtiles_at(x, y) == roomst->storage_height))
             {
                 struct Thing* objtng = find_base_thing_on_mapwho(TCls_Object, 0, x, y);
-                if (thing_is_invalid(objtng))
+                if (thing_is_invalid(objtng) && (!thing_is_workshop_crate(thing) || workshop_crate_space_free(x,y)))
                 {
                     pos->x.val = subtile_coord_center(x);
                     pos->y.val = subtile_coord_center(y);
@@ -2819,7 +2836,7 @@ TbBool find_random_valid_position_for_thing_in_room_avoiding_object(struct Thing
                 if ((roomst->storage_height < 0) || (get_floor_filled_subtiles_at(astl_x, astl_y) == roomst->storage_height))
                 {
                     struct Thing* objtng = find_base_thing_on_mapwho(TCls_Object, 0, astl_x, astl_y);
-                    if (thing_is_invalid(objtng))
+                    if (thing_is_invalid(objtng) && (!thing_is_workshop_crate(thing) || workshop_crate_space_free(astl_x,astl_y)))
                     {
                         pos->x.val = subtile_coord_center(astl_x);
                         pos->y.val = subtile_coord_center(astl_y);
@@ -4395,6 +4412,11 @@ TbBool creature_is_hostile_to_creature(const struct Thing *fightng, const struct
     {
         return false;
     }
+    // Arena duellists fight each other.
+    if (arena_duel_partners(fightng, enmtng))
+    {
+        return true;
+    }
     // Lastly, check if neither creature has hostility set towards the other.
     TSP_ZONE_BEGIN(z_ht, "TS/Hostile: HostileTowardsLoop");
     TbBool neither_hostile = !creature_is_hostile_towards(fightng, enmtng) && !creature_is_hostile_towards(enmtng, fightng);
@@ -5275,38 +5297,42 @@ long process_creature_needs_to_eat(struct Thing *creatng, const struct CreatureM
         return 0;
     }
 
-    if (!player_has_room_of_role(creatng->owner, RoRoF_FoodStorage))
+    // A stocked Tavern serves meals whether or not the player has a Hatchery.
+    if (!tavern_has_meal_for(creatng))
     {
-        rkind = find_first_roomkind_with_role(RoRoF_FoodStorage);
-        output_room_message(creatng->owner, rkind, OMsg_RoomNeeded);
-        anger_apply_anger_to_creature(creatng, crconf->annoy_no_hatchery, AngR_Hungry, 1);
-        return 0;
-    }
-    if (get_gameturn() - cctrl->garden_eat_check_turn <= 128) {
-        anger_apply_anger_to_creature(creatng, crconf->annoy_no_hatchery, AngR_Hungry, 1);
-        return 0;
-    }
-    struct Room* nroom = find_nearest_room_of_role_for_thing_with_used_capacity(creatng, creatng->owner, RoRoF_FoodStorage, NavRtF_Default, 1);
-    if (room_is_invalid(nroom))
-    {
-        cctrl->garden_eat_check_turn = get_gameturn();
-        // No food in nearest room, try to find another room
-        nroom = find_nearest_room_of_role_for_thing(creatng, creatng->owner, RoRoF_FoodStorage, NavRtF_Default);
+        if (!player_has_room_of_role(creatng->owner, RoRoF_FoodStorage))
+        {
+            rkind = find_first_roomkind_with_role(RoRoF_FoodStorage);
+            output_room_message(creatng->owner, rkind, OMsg_RoomNeeded);
+            anger_apply_anger_to_creature(creatng, crconf->annoy_no_hatchery, AngR_Hungry, 1);
+            return 0;
+        }
+        if (get_gameturn() - cctrl->garden_eat_check_turn <= 128) {
+            anger_apply_anger_to_creature(creatng, crconf->annoy_no_hatchery, AngR_Hungry, 1);
+            return 0;
+        }
+        struct Room* nroom = find_nearest_room_of_role_for_thing_with_used_capacity(creatng, creatng->owner, RoRoF_FoodStorage, NavRtF_Default, 1);
         if (room_is_invalid(nroom))
         {
-            // There seem to be a correct room, but we can't reach it
-            rkind = find_first_roomkind_with_role(RoRoF_FoodStorage);
-            output_room_message(creatng->owner, rkind, OMsg_RoomNoRoute);
-        } else
-        {
-            // The room is reachable, so it probably has just no food
-            output_room_message(creatng->owner, nroom->kind, OMsg_RoomTooSmall);
+            cctrl->garden_eat_check_turn = get_gameturn();
+            // No food in nearest room, try to find another room
+            nroom = find_nearest_room_of_role_for_thing(creatng, creatng->owner, RoRoF_FoodStorage, NavRtF_Default);
+            if (room_is_invalid(nroom))
+            {
+                // There seem to be a correct room, but we can't reach it
+                rkind = find_first_roomkind_with_role(RoRoF_FoodStorage);
+                output_room_message(creatng->owner, rkind, OMsg_RoomNoRoute);
+            } else
+            {
+                // The room is reachable, so it probably has just no food
+                output_room_message(creatng->owner, nroom->kind, OMsg_RoomTooSmall);
+            }
         }
-    }
-    if (room_is_invalid(nroom)) {
-        event_create_event_or_update_nearby_existing_event(0, 0, EvKind_CreatrHungry, creatng->owner, 0);
-        anger_apply_anger_to_creature(creatng, crconf->annoy_no_hatchery, AngR_Hungry, 1);
-        return 0;
+        if (room_is_invalid(nroom)) {
+            event_create_event_or_update_nearby_existing_event(0, 0, EvKind_CreatrHungry, creatng->owner, 0);
+            anger_apply_anger_to_creature(creatng, crconf->annoy_no_hatchery, AngR_Hungry, 1);
+            return 0;
+        }
     }
     if (!external_set_thing_state(creatng, CrSt_CreatureToGarden)) {
         return 0;

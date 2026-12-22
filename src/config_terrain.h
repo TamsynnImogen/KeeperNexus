@@ -112,6 +112,7 @@ enum RoomRoleFlags {
     RoRoF_Alchemy       = 0x04000000,
     RoRoF_Casino        = 0x08000000,
     RoRoF_CrPitSpawn    = 0x10000000,
+    RoRoF_Tavern        = 0x20000000, /**< The room keeps meals, restocked from food storage and the spit. */
 };
 
 struct SlabMap;

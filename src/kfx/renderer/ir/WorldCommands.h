@@ -10,9 +10,9 @@
  *     geometry and sprites without accessing game-engine globals on the render
  *     thread.
  *
- *     Geometry is already converted to NDC float by the time it enters the IR;
- *     the CPU rasterizer uses the same structs as a compact record of what to
- *     draw, projecting back to screen coordinates via FrameState.
+ *     The original geometry path supplies NDC vertices. The Rust world pass
+ *     takes a snapshot of the projection inputs and builds the vertices on
+ *     the render thread.
  */
 /******************************************************************************/
 #pragma once
@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 #include "kfx/renderer/WorldVertex.h"
+#include "kfx/renderer/WorldExtract.h"
 #include "kfx/renderer/EngineVertex.h"
 
 /******************************************************************************/
@@ -229,6 +230,8 @@ struct WorldCommandBuffers
     // Owned here so any backend's ExecuteWorldFromIR can access them without
     // coupling to backend-private arrays.
     std::vector<WorldVertex>    tile_verts;
+    // In Bevy mode only the verification build also populates tile_verts.
+    std::vector<KfxTriangle>    triangles;
     uint32_t                    used_sets = 0; // bit per tile set the tile verts use
     bool                        has_model_meshes = false;
     bool                        has_depth_tested_terrain = false;
@@ -241,6 +244,7 @@ struct WorldCommandBuffers
         keeper_sprites.Reset();
         shadows.Reset();
         tile_verts.clear();
+        triangles.clear();
         used_sets = 0;
         has_model_meshes = false;
         has_depth_tested_terrain = false;
@@ -262,6 +266,7 @@ struct WorldCommandBuffers
         keeper_sprites.Swap(other.keeper_sprites);
         shadows.Swap(other.shadows);
         std::swap(tile_verts, other.tile_verts);
+        std::swap(triangles, other.triangles);
         std::swap(used_sets, other.used_sets);
         std::swap(has_model_meshes, other.has_model_meshes);
         std::swap(has_depth_tested_terrain, other.has_depth_tested_terrain);

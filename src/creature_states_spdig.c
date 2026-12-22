@@ -1870,6 +1870,7 @@ short creature_picks_up_trap_object(struct Thing *thing)
         }
     }
     creature_drag_object(thing, cratetng);
+    refresh_workshop_crate_path(cratetng->mappos.x.stl.num,cratetng->mappos.y.stl.num);
     thing->continue_state = CrSt_CreatureArmsTrap;
     return 1;
 }
@@ -1972,6 +1973,7 @@ short creature_drops_crate_in_workshop(struct Thing *thing)
             return 1;
         }
         cratetng->owner = thing->owner;
+        refresh_workshop_crate_path(cratetng->mappos.x.stl.num,cratetng->mappos.y.stl.num);
         add_workshop_item_to_amounts(room->owner, crate_thing_to_workshop_item_class(cratetng),
             crate_thing_to_workshop_item_model(cratetng));
     }

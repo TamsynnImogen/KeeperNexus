@@ -1548,6 +1548,10 @@ TbBool find_random_valid_position_for_thing_in_room(struct Thing *thing, struct 
         return false;
     }
     int navi_radius = abs(thing_nav_block_sizexy(thing) << 8) >> 1;
+    // Each grave has a solid marker. Use the same collision radius as
+    // movement so the adjacent subtiles remain valid for delivery and spawning.
+    if (room->kind == RoK_GRAVEYARD && thing_is_creature(thing))
+        navi_radius = thing_nav_sizexy(thing) / 2;
     unsigned long k;
     long n = THING_RANDOM(thing, room->slabs_count);
     SlabCodedCoords slbnum = room->slabs_list;

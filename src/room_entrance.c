@@ -79,6 +79,9 @@ void process_entrance_smoke(const struct Room *room)
     pos.x.val += source->delta_x * radius;
     pos.y.val += source->delta_y * radius;
     pos.z.val += COORD_PER_STL / 2;
+    const struct PropMeshPart *mesh = get_gateway_mesh();
+    if (mesh && mesh[PortalOrrery].faces && (room->slabs_count == 9 || room->slabs_count == 1))
+        return; // The original kit renders its own mist in the current team colour.
     create_team_smoke(&pos, room->owner, get_entrance_room_colour(room), room->slabs_count == 1 ? 70 : 128);
 }
 

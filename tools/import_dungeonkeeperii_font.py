@@ -33,7 +33,8 @@ STYLES = {
     "frontft2.dat": TextStyle(26, 15, 20, 235, 1),
     "frontft3.dat": TextStyle(26, 15, 20, 248, 1, "Bold"),
     "frontft4.dat": TextStyle(26, 15, 20, 241, 1),
-    "netfont.dat": TextStyle(11, 8, 9, 250, 1, "Bold", 250),
+    # The landview palette uses index 1 for pale gold and 250 for the shadow.
+    "netfont.dat": TextStyle(11, 8, 9, 1, 250, "Bold", 1),
     "font1-32.dat": TextStyle(6, 5, 5, 1, face="Bold"),
     "font1-64.dat": TextStyle(11, 8, 9, 1, face="Bold"),
     "font2-32.dat": TextStyle(11, 8, 9, 75, 1, "Bold", 235),

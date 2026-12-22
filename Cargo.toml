@@ -1,0 +1,22 @@
+[package]
+name = "kfx-rust"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "GPL-2.0-or-later"
+publish = false
+
+[lib]
+path = "src/kfx/rust/lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+bevy_ecs = { optional = true, version = "0.20.1", default-features = false, features = ["std"] }
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+
+[features]
+default = ["bevy-render"]
+bevy-render = ["dep:bevy_ecs"]

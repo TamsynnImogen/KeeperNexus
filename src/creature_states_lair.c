@@ -34,6 +34,7 @@
 #include "config_effects.h"
 #include "thing_stats.h"
 #include "thing_objects.h"
+#include "room_mesh.h"
 #include "thing_effects.h"
 #include "thing_navigate.h"
 #include "room_data.h"
@@ -241,7 +242,8 @@ TbBool creature_place_lair_totem(struct Thing *creatng, struct Room *room, const
 {
     struct CreatureControl *cctrl = creature_control_get_from_thing(creatng);
     struct CreatureModelConfig *crconf = creature_stats_get(creatng->model);
-    if (crconf->lair_object == 0 || !creature_may_use_room_kind(creatng, room->kind))
+    if (crconf->lair_object == 0 || !creature_may_use_room_kind(creatng, room->kind)
+        || room_decoration_at(pos->x.stl.num, pos->y.stl.num))
     {
         return false;
     }
@@ -374,7 +376,7 @@ TbBool setup_head_for_random_unused_lair_subtile(struct Thing *creatng, struct R
             MapSlabCoord slb_x = slb_num_decode_x(slbnum);
             MapSlabCoord slb_y = slb_num_decode_y(slbnum);
             struct Thing* lairtng = find_lair_totem_at(slab_subtile(slb_x, ssub_x), slab_subtile(slb_y, ssub_y));
-            if (thing_is_invalid(lairtng))
+            if (thing_is_invalid(lairtng) && !room_decoration_at(slab_subtile(slb_x, ssub_x), slab_subtile(slb_y, ssub_y)))
             {
                 if (setup_person_move_to_position(creatng, slab_subtile(slb_x, ssub_x), slab_subtile(slb_y, ssub_y), NavRtF_Default)) {
                     if (n > 0) {

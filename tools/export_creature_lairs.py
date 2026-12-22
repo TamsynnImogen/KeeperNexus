@@ -51,6 +51,7 @@ LAMP = Vector((-.32, -.42, .85)).normalized()
 # Mode, heading in quarter-turns, X and Y support bounds, and support height
 # in unscaled prop units. Mode 1 identifies a mattress, mode 2 a perch.
 REST_SURFACES = {
+    "ARCHER": (1, 0, -64, 60, -106, 86, 88),
     "FAIRY": (1, 0, -88, 88, -71, 73, 177),
     "FLYING_TERROR": (2, 0, -55, -55, 21, 21, 146),
 }
@@ -343,6 +344,20 @@ def main():
 
     geometries, textures, metadata, failures = {}, [], [], []
     for code, (path, orientation) in sorted(sources.items()):
+        # Keep the fitted bed and pillow height together. Re-clustering the
+        # reference mesh loses the contact surface used by Rook's Sleep clip.
+        if code == "ARCHER":
+            path = Path(__file__).resolve().parents[1] / "art/lair/archer/Archer.bin"
+            geometry = path.read_bytes()
+            nv, nf, pad = struct.unpack_from("<3H", geometry)
+            if pad or not 0 < nv <= VERTEX_LIMIT or not 0 < nf <= FACE_LIMIT or len(geometry) != 6 + nv*10 + nf*7:
+                raise ValueError("Invalid fitted Archer bed")
+            with Image.open(path.with_suffix(".png")) as image:
+                if image.size != (TEXTURE_SIZE, TEXTURE_SIZE):
+                    raise ValueError("Invalid Archer bed texture size")
+                metadata.append((code, (geometry, len(textures)), path))
+                textures.append(image.convert("RGBA"))
+            continue
         with path.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
         key = f"{CACHE_VERSION}-{orientation}-{digest}"
@@ -383,8 +398,12 @@ def main():
     payload = bytearray(b"KNLAIRS2" + struct.pack("<H", len(metadata)))
     for _, (geometry, _), _ in metadata:
         payload.extend(geometry)
-    for code, (_, layer), _ in metadata:
+    for code, (_, layer), source in metadata:
         rest = REST_SURFACES.get(code, (0, 0, 0, 0, 0, 0, 0))
+        # The four-poster has a raised headboard and an asymmetric pillow.
+        # Keep automatic fitting for packs that still use the original lair.
+        if code == "DARK_MISTRESS" and source.name == "Dark Mistress Lair Bed.glb":
+            rest = (1, 0, -72, 56, -82, 104, 102)
         payload.extend(struct.pack("<32sHBB5h", code.encode("ascii"), layer + 1, *rest))
 
     atlas = Image.new("RGBA", (TEXTURE_SIZE, TEXTURE_SIZE * len(textures)))

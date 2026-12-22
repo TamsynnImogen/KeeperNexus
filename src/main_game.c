@@ -74,6 +74,8 @@
   #include "ftests/ftest.h"
 #endif
 
+#include "room_arena.h"
+#include "room_mesh.h"
 #include "post_inc.h"
 
 extern TbBool force_player_num;
@@ -267,6 +269,8 @@ static TbBool init_level(void)
         JUSTMSG("Unable to load script level %d from %s", level, campaign.name);
     }
     level_load_time_phase(LevelLoadTime_Navigation);
+    nexus_arena_reset();
+    nexus_den_reset();
     refresh_arena_floors();
     init_navigation();
     level_load_time_phase(LevelLoadTime_GameSetup);

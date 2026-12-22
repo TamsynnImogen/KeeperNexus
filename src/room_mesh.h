@@ -58,8 +58,131 @@ struct CreatureLairSurface {
 const struct PropMeshPart *get_creature_lair_mesh(const char *creature_code, unsigned int *material,
     struct CreatureLairSurface *surface);
 const struct PropMeshPart *get_dungeon_heart_mesh(void);
-enum { GatewayPartCount = 2 };
+enum { GatewayPartCount = 2, PortalOrrery = GatewayPartCount, PortalFixtures, PortalWall, PortalPartCount };
 const struct PropMeshPart *get_gateway_mesh(void);
+
+enum RoostPart {
+    RoostWall, RoostPier, RoostLadder, RoostCoop, RoostTrough, RoostNest,
+    RoostBasket, RoostDrain, RoostGate, RoostPartCount,
+};
+enum LairDecorPart {
+    LairAlcove, LairCurtain, LairJamb, LairTable, LairBorder, LairDecorCount,
+};
+const struct PropMeshPart *get_lair_decor_mesh(void);
+
+enum GraveyardPart {
+    GraveyardWall, GraveyardLow, GraveyardPier, GraveyardStone, GraveyardBroken,
+    GraveyardTomb, GraveyardFence, GraveyardVault, GraveyardFacade, GraveyardPartCount,
+};
+const struct PropMeshPart *get_graveyard_mesh(void);
+
+enum BarracksPart {
+    BarracksWall, BarracksLow, BarracksPier, BarracksTable, BarracksStandard,
+    BarracksRack, BarracksChest, BarracksPartCount,
+};
+const struct PropMeshPart *get_barracks_mesh(void);
+
+enum GuardPostPart {
+    GuardPennant, GuardPlatform, GuardBell, GuardRack, GuardBeacon, GuardWall, GuardLow, GuardPostPartCount,
+};
+const struct PropMeshPart *get_guardpost_mesh(void);
+
+enum AlchemyPart {
+    AlchemyWall, AlchemyLow, AlchemyCauldron, AlchemyBench, AlchemyRack, AlchemyMortar, AlchemyPartCount,
+};
+const struct PropMeshPart *get_alchemy_mesh(void);
+
+enum ArenaPart {
+    ArenaGateWall, ArenaWreathWall, ArenaLow, ArenaBleachers, ArenaStartGate, ArenaGong, ArenaCup,
+    ArenaTrapdoor, ArenaLadder, ArenaPortcullis, ArenaGateFrame,
+    ArenaTrapdoorLeaf, ArenaWinch, ArenaPartCount,
+};
+const struct PropMeshPart *get_arena_mesh(void);
+
+enum DenPart {
+    DenWall, DenLow, DenBurrow, DenHatch, DenNest, DenTrough, DenScratchPost, DenStake, DenPartCount,
+};
+const struct PropMeshPart *get_den_mesh(void);
+TbBool den_hollow_slab(MapSlabCoord x, MapSlabCoord y);
+TbBool den_burrow_at(MapSubtlCoord x, MapSubtlCoord y);
+struct Room;
+void process_nexus_den(struct Room *room);
+void nexus_den_reset(void);
+
+enum SpiritPart {
+    SpiritWall, SpiritLow, SpiritLantern, SpiritRings, SpiritWisp, SpiritBier, SpiritUrn, SpiritCandles, SpiritPartCount,
+};
+const struct PropMeshPart *get_spirit_mesh(void);
+
+enum TavernPart {
+    TavernWallPanel, TavernLowCourse, TavernBakeOven, TavernDiningTable, TavernBench, TavernKeg, TavernBasket,
+    TavernPartCount,
+};
+const struct PropMeshPart *get_tavern_mesh(void);
+
+enum CasinoKitPart {
+    CasinoKitWall, CasinoKitLow, CasinoKitTable, CasinoKitWheel, CasinoKitDice, CasinoKitStool,
+    CasinoKitChestOpen, CasinoKitChestShut, CasinoKitUrn, CasinoKitPartCount,
+};
+// The roulette wheel turns on the gaming table, west of its centre, at table height.
+#define CASINO_KIT_WHEEL_X (-189)
+#define CASINO_KIT_TABLE_TOP 169
+const struct PropMeshPart *get_casino_kit_mesh(void);
+
+enum TemplePart {
+    TempleWall, TempleLow, TemplePier, TempleStatue, TempleFont, TempleAltar, TempleCenser, TempleBackdrop, TemplePartCount,
+};
+const struct PropMeshPart *get_temple_mesh(void);
+
+enum ScavengerPart {
+    ScavengerWall, ScavengerLow, ScavengerPier, ScavengerHorns, ScavengerChimes,
+    ScavengerBasin, ScavengerSeat, ScavengerPartCount,
+    ScavengerSpiral, ScavengerInlay, ScavengerPlain,
+};
+const struct PropMeshPart *get_scavenger_mesh(void);
+
+enum WorkshopPart {
+    WorkshopFirebox, WorkshopTools, WorkshopLow, WorkshopPier, WorkshopAnvil,
+    WorkshopForge, WorkshopGears, WorkshopBoards, WorkshopPartCount,
+};
+const struct PropMeshPart *get_workshop_mesh(void);
+
+enum ChamberPart {
+    ChamberWheel, ChamberLamp, ChamberLow, ChamberPier, ChamberBench, ChamberCoals,
+    ChamberTile, ChamberShaft, ChamberPartCount,
+};
+const struct PropMeshPart *get_chamber_mesh(void);
+
+enum PrisonPart {
+    PrisonWindow, PrisonLamp, PrisonLowWall, PrisonPier, PrisonCorner, PrisonBars, PrisonGate,
+    PrisonRail, PrisonPallet, PrisonPail, PrisonHatch, PrisonDoor, PrisonPartCount,
+};
+const struct PropMeshPart *get_prison_mesh(void);
+
+enum TrainingPart {
+    TrainingPanel, TrainingLamp, TrainingLowRail, TrainingPier, TrainingRack,
+    TrainingPlinth, TrainingAxle, TrainingStand,
+    TrainingDummy, TrainingQuintain, TrainingTarget, TrainingPartCount,
+};
+const struct PropMeshPart *get_training_mesh(void);
+
+enum LibraryPart {
+    LibraryShelf, LibraryNiche, LibraryPier, LibraryDesk, LibraryGlobe, LibraryFolios, LibraryLowShelf,
+    LibraryVolumes, LibraryTomes, LibraryPartCount,
+};
+const struct PropMeshPart *get_library_mesh(void);
+
+// Nine occupancy bits in subtile order. Offsets are relative to the slab centre.
+struct RoomDecorLayout {
+    unsigned short solid;
+    unsigned char walls, side, part;
+    unsigned char bars, gates, corners;
+    short x, y;
+    float scale;
+};
+const struct PropMeshPart *get_roost_mesh(void);
+const struct RoomDecorLayout *room_decor_layout_at(MapSlabCoord x, MapSlabCoord y);
+TbBool room_decoration_at(MapSubtlCoord x, MapSubtlCoord y);
 
 enum SceneryPassage {
     SceneryPassage_Open,
@@ -67,6 +190,8 @@ enum SceneryPassage {
     SceneryPassage_Portal,
 };
 enum SceneryPassage scenery_mesh_passage_at(MapSubtlCoord x, MapSubtlCoord y);
+#define HEART_BRAZIER_OFFSET 878
+TbBool dungeon_heart_has_braziers(void);
 TbBool dungeon_heart_core_at(MapSubtlCoord x, MapSubtlCoord y);
 
 enum { ArchivesStudy, ArchivesClutterA, ArchivesClutterB, ArchivesClutterC, ArchivesClutterD, ArchivesDecorParts };

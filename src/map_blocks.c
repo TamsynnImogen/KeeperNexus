@@ -46,6 +46,7 @@
 #include "lua_triggers.h"
 #include "room_mesh.h"
 #include "terrain_wfto.h"
+#include "room_arena.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -815,13 +816,21 @@ static void align_arena_training_posts(MapSubtlCoord x, MapSubtlCoord y)
 static TbBool set_arena_slab_recesses(MapSlabCoord x, MapSlabCoord y)
 {
     const PlayerNumber owner = slabmap_owner(get_slabmap_block(x, y));
-    const TbBool pit = arena_pit_slab(x, y, owner);
+    TbBool pit = arena_pit_slab(x, y, owner);
     // One stair on each continuous east/west edge, starting at its north end.
     // Every pit component has a west edge, including irregular room shapes.
-    const TbBool west_stair = !pit && arena_west_stair_edge(x, y, owner)
+    TbBool west_stair = !pit && arena_west_stair_edge(x, y, owner)
         && !arena_west_stair_edge(x, y - 1, owner);
-    const TbBool east_stair = !pit && arena_east_stair_edge(x, y, owner)
+    TbBool east_stair = !pit && arena_east_stair_edge(x, y, owner)
         && !arena_east_stair_edge(x, y - 1, owner);
+    // A complete 5x5 Arena has a single ladder, in the middle of the west rim.
+    const enum ArenaSlabRole role = arena_slab_role(x, y);
+    if (role != ArenaSlab_None)
+    {
+        pit = role == ArenaSlab_Pit;
+        west_stair = role == ArenaSlab_Ladder;
+        east_stair = false;
+    }
     TbBool changed = false;
     for (int row = 0; row < STL_PER_SLB; ++row)
     for (int col = 0; col < STL_PER_SLB; ++col)
@@ -892,11 +901,12 @@ void refresh_arena_floors(void)
 
 void refresh_arena_recesses(long *start_x, long *start_y, long *end_x, long *end_y)
 {
-    // Stair placement depends on the adjacent pit slabs and the next row.
-    const MapSlabCoord min_x = max(0, subtile_slab(*start_x) - 2);
-    const MapSlabCoord min_y = max(0, subtile_slab(*start_y) - 2);
-    const MapSlabCoord max_x = min(game.map_tiles_x - 1, subtile_slab(*end_x) + 2);
-    const MapSlabCoord max_y = min(game.map_tiles_y - 1, subtile_slab(*end_y) + 2);
+    // Stair placement depends on the adjacent pit slabs and the next row,
+    // and on the whole 5x5 block of a complete Arena.
+    const MapSlabCoord min_x = max(0, subtile_slab(*start_x) - (ARENA_SIZE - 1));
+    const MapSlabCoord min_y = max(0, subtile_slab(*start_y) - (ARENA_SIZE - 1));
+    const MapSlabCoord max_x = min(game.map_tiles_x - 1, subtile_slab(*end_x) + ARENA_SIZE - 1);
+    const MapSlabCoord max_y = min(game.map_tiles_y - 1, subtile_slab(*end_y) + ARENA_SIZE - 1);
     for (MapSlabCoord y = min_y; y <= max_y; ++y)
     for (MapSlabCoord x = min_x; x <= max_x; ++x)
     {

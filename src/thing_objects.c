@@ -60,6 +60,7 @@
 #include "thing_stats.h"
 
 #include "net_game.h"
+#include "nexus_tavern.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -93,6 +94,7 @@ const struct NamedCommand object_update_functions_desc[] = {
   {"UPDATE_POWER_SIGHT",     5},
   {"UPDATE_POWER_LIGHTNING", 6},
   {"UPDATE_NEXUS_POTION_ZONE", 7},
+  {"UPDATE_NEXUS_TAVERN_SUPPLIES", 8},
   {"NULL",                   0},
   {NULL,                  0},
   };
@@ -106,6 +108,7 @@ static Thing_Class_Func object_update_functions[] = {
     object_update_power_sight,
     object_update_power_lightning,
     nexus_update_potion_zone,
+    nexus_update_tavern_supplies,
 };
 
 unsigned short lightning_spangles[] =   {TngEffElm_RedTwinkle3, TngEffElm_BlueTwinke2, TngEffElm_GreenTwinkle2, TngEffElm_YellowTwinkle2, TngEffElm_WhiteTwinkle2, TngEffElm_None,TngEffElm_PurpleTwinkle2,TngEffElm_BlackTwinkle2,TngEffElm_OrangeTwinkle2,};
@@ -1146,6 +1149,27 @@ static void process_heart_smoke(const struct Thing *heart)
     if (room_is_invalid(room) || room->kind != RoK_DUNGHEART)
         return;
 
+    // Reuse the Heart's team puffs, cycling clockwise around the four bowls.
+    if (dungeon_heart_has_braziers() && dungeon_heart_core_at(heart->mappos.x.stl.num, heart->mappos.y.stl.num))
+    {
+        const int divisor = room->slabs_count == 1 ? 3 : 1;
+        const int offset = HEART_BRAZIER_OFFSET / divisor;
+        const int corner = (turn / SmokeSpawnInterval) % 4;
+        struct Coord3d pos = heart->mappos;
+        pos.x.val += (corner == 1 || corner == 2) ? offset : -offset;
+        pos.y.val += corner >= 2 ? offset : -offset;
+        pos.z.val = COORD_PER_STL + 315 / divisor;
+        struct Thing *puff = create_team_smoke(&pos, heart->owner, get_player_color_idx(heart->owner),
+            divisor == 1 ? 51 : 23);
+        if (!thing_is_invalid(puff))
+        {
+            puff->veloc_base.x.val /= 2 * divisor;
+            puff->veloc_base.y.val /= 2 * divisor;
+            puff->veloc_base.z.val = (puff->veloc_base.z.val + 1) / (2 * divisor);
+        }
+        return;
+    }
+
     const struct Around *source = &small_around[(turn / SmokeSpawnInterval) % SMALL_AROUND_LENGTH];
     const int radius = room->slabs_count == 1 ? 108 : 325;
     struct Coord3d pos = heart->mappos;
@@ -1788,8 +1812,43 @@ TngUpdateRet move_object(struct Thing *thing)
     return TUFRet_Modified;
 }
 
+// A room edit or a saved position can put a bird underneath new furniture.
+// Move the existing food locally, preserving its age, owner and room capacity.
+static void clear_food_from_decoration(struct Thing *thing)
+{
+    const int x = thing->mappos.x.stl.num, y = thing->mappos.y.stl.num;
+    const int r = thing->clipbox_size_xy / 2;
+    const int px = thing->mappos.x.val, py = thing->mappos.y.val;
+    if (!room_decoration_at(coord_subtile(px-r), coord_subtile(py-r))
+        && !room_decoration_at(coord_subtile(px+r), coord_subtile(py-r))
+        && !room_decoration_at(coord_subtile(px-r), coord_subtile(py+r))
+        && !room_decoration_at(coord_subtile(px+r), coord_subtile(py+r)))
+        return;
+    const struct Room *room = subtile_room_get(x, y);
+    for (int ring = 0; ring <= STL_PER_SLB; ++ring)
+    for (int dy = -ring; dy <= ring; ++dy)
+    for (int dx = -ring; dx <= ring; ++dx)
+    {
+        if (max(abs(dx), abs(dy)) != ring || subtile_coords_invalid(x+dx,y+dy)
+            || subtile_room_get(x+dx,y+dy) != room || room_decoration_at(x+dx,y+dy))
+            continue;
+        struct Coord3d pos = thing->mappos;
+        pos.x.val = subtile_coord_center(x+dx);
+        pos.y.val = subtile_coord_center(y+dy);
+        pos.z.val = get_thing_height_at(thing, &pos);
+        if (!thing_in_wall_at(thing, &pos))
+        {
+            move_thing_in_map(thing, &pos);
+            return;
+        }
+    }
+}
+
 TngUpdateRet update_object(struct Thing *thing)
 {
+    if (!(thing->alloc_flags & TAlF_IsInLimbo)
+        && (object_is_growing_food(thing) || object_is_infant_food(thing) || object_is_mature_food(thing)))
+        clear_food_from_decoration(thing);
     SYNCDBG(18,"Starting for %s",thing_model_name(thing));
     TRACE_THING(thing);
 

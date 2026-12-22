@@ -265,6 +265,7 @@ const struct NamedCommand room_roles_desc[] = {
   {"ROOM_ROLE_RESEARCH",       RoRoF_Research},
   {"ROOM_ROLE_ALCHEMY",        RoRoF_Alchemy},
   {"ROOM_ROLE_CASINO",         RoRoF_Casino},
+  {"ROOM_ROLE_TAVERN",         RoRoF_Tavern},
   {"ROOM_ROLE_TORTURE",        RoRoF_Torture},
   {"ROOM_ROLE_HAPPY_PRAY",     RoRoF_CrHappyPray},
   {"ROOM_ROLE_HEAL_SLEEP",     RoRoF_CrHealSleep},

@@ -34,3 +34,11 @@ The Dark Angel's portrait and stats are open while its animated 3D model is
 visible in the dungeon.
 
 ![Creature details in the redesigned sidebar beside the 3D Dark Angel](screenshots/creature-ui.png)
+
+## Avatar
+
+The Guardian sleeps under the fitted coverlet in his own lair. At an occupied torture station the separate rune seals brighten while the Guardian and dial play the four-stage Submission Frame sequence.
+
+![Avatar sleeping in his lair](screenshots/avatar-lair.jpg)
+
+![Guardian at the Submission Frame in game](screenshots/avatar-chamber.jpg)

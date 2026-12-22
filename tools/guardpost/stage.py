@@ -1,0 +1,69 @@
+"""Guard posts of several sizes beside the Sandbox heart."""
+from pathlib import Path
+import shutil
+import sys
+import importlib
+
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root))
+from tools.hatchery.stage import BASE, OUT, cx, cy, prepare, sandbox
+from tools.room_pbr_stage import install_pbr
+
+GUARDPOST = 53
+KITS = ('hatchery','lair','library','training','prison','torture','workshop','scavenger','temple','graveyard','barracks','bridges')
+game = OUT/'guardpost'
+residents = [('DEMONSPAWN',-1,4), ('TROLL',4,-1)]
+# Claimed yard east of the gallery wall, with a lone post, a 3x1 row and a 2x2 square.
+yard = [(x,y) for x in range(53,61) for y in range(37,48)]
+small = [(55,39)] + [(x,40) for x in (57,58,59)] + [(x,y) for x in (55,56,57) for y in (44,45,46)]
+# Walls along the north and west of the 3x3 post: an inside corner faces the camera.
+walls = [(x,43) for x in range(54,59)] + [(54,y) for y in range(44,48)]
+
+def install(fx=game/'fxdata'):
+    install_pbr(fx,'guardpost')
+    shutil.copyfile(root/'art/guardpost/mesh/nexus-guardpost.dat',fx/'nexus-guardpost.dat')
+
+def setup():
+    standard = sandbox.terrain
+    def terrain():
+        slabs, owners = standard()
+        for x,y in yard:
+            slabs[y][x], owners[y][x] = sandbox.CLAIMED, sandbox.PLAYER
+        for x,y in small:
+            slabs[y][x] = GUARDPOST
+        for x,y in walls:
+            slabs[y][x] = 4
+        return slabs, owners
+    sandbox.terrain = terrain
+    try:
+        prepare('guardpost', GUARDPOST, residents)
+    finally:
+        sandbox.terrain = standard
+    # Wall torches like the ones fortified walls carry, in front of the yard walls.
+    tng = game/'levels/nexus_sandbox/map30000.tngfx'
+    text = tng.read_text()
+    count = int(text.split('ThingsCount = ')[1].split()[0])
+    for i,(x,ox,y,oy) in enumerate(((166,128,132,64),(165,64,136,128))):
+        text += f'''
+[thing{count+i}]
+ThingType = "Object"
+SubtypeStringID = "TORCH"
+Ownership = {sandbox.PLAYER}
+SubtileX = [{x}, {ox}]
+SubtileY = [{y}, {oy}]
+SubtileZ = [2, 224]
+'''
+    tng.write_text(text.replace(f'ThingsCount = {count}',f'ThingsCount = {count+2}',1))
+    for kit in KITS:
+        importlib.import_module(f'tools.{kit}.stage').install(game/'fxdata')
+    with (game/'levels/nexus_sandbox/map30000.txt').open('a') as level:
+        level.write("""
+REVEAL_MAP_RECT(PLAYER0,171,127,30,36)
+IF(PLAYER0,GAME_TURN >= 2)
+    ROOM_AVAILABLE(PLAYER0,GUARD_POST,1,1)
+ENDIF
+""")
+
+if __name__=='__main__':
+    setup()
+    install()

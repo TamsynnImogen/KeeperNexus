@@ -111,6 +111,7 @@
 
 #include "keeperfx.hpp"
 #include "kfx/profiling/KfxProfilingC.h"
+#include "room_arena.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -3461,6 +3462,15 @@ struct Thing *kill_creature(struct Thing *creatng, struct Thing *killertng, Play
     }
     // Terminate all the actives spell effects with damage > 0.
     terminate_all_actives_damage_over_time_spell_effects(creatng);
+    // An Arena duel ends in a knockout; a prisoner in the pit fights to the death.
+    if (!flag_is_set(flags, CrDed_NotReallyDying) && arena_knockout_instead_of_death(creatng))
+    {
+        make_creature_unconscious(creatng);
+        creatng->health = 1;
+        return INVALID_THING;
+    }
+    if (arena_fight_to_the_death(creatng))
+        set_flag(flags, CrDed_NoUnconscious);
     struct CreatureControl *cctrl = creature_control_get_from_thing(creatng);
     if ((cctrl->unsummon_turn > 0) && (cctrl->unsummon_turn > get_gameturn()))
     {

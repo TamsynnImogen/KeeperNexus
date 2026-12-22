@@ -222,166 +222,131 @@ static void hover_cursor_over_creature_icon_in_battle_menu(struct GuiButton *gbt
     }
 }
 
+static void gui_setup_battler_over(struct GuiButton *gbtn, TbBool friendly)
+{
+    if (battle_creature_over != 0)
+        return;
+
+    const int visbtl_id = gbtn->btype_value & LbBFeF_IntValueMask;
+    if (get_my_dungeon()->visible_battles[visbtl_id] == 0)
+        return;
+
+    const int slot_count = MESSAGE_BATTLERS_COUNT - 1;
+    const int slot_width = gbtn->width / slot_count;
+    const int mouse_x = lbDisplay.MMouseX * pixel_size - gbtn->scr_pos_x;
+    if (mouse_x < 0 || mouse_x >= slot_width * slot_count)
+        return;
+
+    const int slot = mouse_x / slot_width;
+    const int index = friendly ? slot_count - 1 - slot : slot;
+    const unsigned short *battlers = friendly ? friendly_battler_list : enemy_battler_list;
+    hover_cursor_over_creature_icon_in_battle_menu(gbtn,
+        thing_get(battlers[MESSAGE_BATTLERS_COUNT * visbtl_id + index]));
+}
+
 void gui_setup_friend_over(struct GuiButton *gbtn)
 {
-    int visbtl_id = gbtn->btype_value & LbBFeF_IntValueMask;
-    if (battle_creature_over == 0)
-    {
-        struct Dungeon* dungeon = get_my_dungeon();
-        struct Thing* thing = INVALID_THING;
-        if (dungeon->visible_battles[visbtl_id] != 0)
-        {
-            int battlr_id = (gbtn->scr_pos_x - lbDisplay.MMouseX * pixel_size) / (gbtn->width / 7) + 6;
-            if (battlr_id < MESSAGE_BATTLERS_COUNT-1) {
-                thing = thing_get(friendly_battler_list[MESSAGE_BATTLERS_COUNT * visbtl_id + battlr_id]);
-            }
-        }
-        hover_cursor_over_creature_icon_in_battle_menu(gbtn, thing);
-    }
-}
-
-void draw_battle_head(struct Thing *thing, long scr_x, long scr_y, int units_per_px)
-{
-    if (thing_is_invalid(thing)) {
-        return;
-    }
-    short spr_idx = get_creature_model_icon(thing->model, CGI_HandSymbol);
-    const struct TbSprite* spr = get_panel_sprite(spr_idx);
-    if (spr->SHeight == 0)
-    {
-        ERRORLOG("Trying to draw non existing icon in battle menu for %s", thing_model_name(thing));
-        return;
-    }
-    int ps_units_per_px = (50 * units_per_px + spr->SHeight / 2) / spr->SHeight;
-    int curscr_x = scr_x - (spr->SWidth * ps_units_per_px / 16) / 2;
-    int curscr_y = scr_y - (spr->SHeight * ps_units_per_px / 16) / 2;
-    if (local_hand_shows_flash(thing, LocalHandFlash_HealthFlower) && ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate)) {
-        LbSpriteDrawResizedOneColour(curscr_x, curscr_y, ps_units_per_px, spr, player_flash_colours[get_player_color_idx(thing->owner)]);
-    } else {
-        LbSpriteDrawResized(curscr_x, curscr_y, ps_units_per_px, spr);
-    }
-    curscr_x = scr_x - 8*units_per_px/16;
-    curscr_y = scr_y - 8*units_per_px/16 + (spr->SHeight*ps_units_per_px/16)/2;
-    LbDrawBox(curscr_x, curscr_y, 16*units_per_px/16, 6*units_per_px/16, colours[0][0][0]);
-    // Show health
-    struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
-    HitPoints health = thing->health;
-    if (health < 0)
-        health = 0;
-    HitPoints max_health = cctrl->max_health;
-    if (max_health < 1)
-        max_health = 1;
-    LbDrawBox(curscr_x + 2*units_per_px/16, curscr_y + 2*units_per_px/16, ((12 * health)/max_health)*units_per_px/16, 2*units_per_px/16, player_room_colours[get_player_color_idx(thing->owner)]);
-    // Draw experience level
-    spr = get_button_sprite(GBS_creature_flower_level_01);
-    int bs_units_per_px = (17 * units_per_px + spr->SHeight / 2) / spr->SHeight;
-    TbBool high_res = (MyScreenHeight >= 400);
-    curscr_y = (scr_y - ((spr->SHeight*bs_units_per_px/16) >> (unsigned char)high_res));
-    curscr_x = (scr_x - ((spr->SWidth*bs_units_per_px/16) >> (unsigned char)high_res));
-    spr = get_button_sprite(GBS_creature_flower_level_01 + cctrl->exp_level);
-    LbSpriteDrawResized(curscr_x, curscr_y, ps_units_per_px, spr);
-}
-
-void gui_area_friendly_battlers(struct GuiButton *gbtn)
-{
-    int visbtl_id = gbtn->btype_value & LbBFeF_IntValueMask;
-    struct Dungeon* dungeon = get_players_num_dungeon(my_player_number);
-    BattleIndex battle_id = dungeon->visible_battles[visbtl_id];
-    struct CreatureBattle* battle = creature_battle_get(battle_id);
-    if (creature_battle_invalid(battle)) {
-        return;
-    }
-    if (battle->fighters_num <= 0) {
-        return;
-    }
-    int units_per_px = (gbtn->width * 16 + 160 / 2) / 160;
-    int wdelta = gbtn->width / 7;
-    int scr_pos_x = gbtn->scr_pos_x - wdelta + gbtn->width;
-    RendererAddDrawFlags(Lb_SPRITE_TRANSPAR4);
-    LbDrawBox(gbtn->scr_pos_x, gbtn->scr_pos_y,
-        gbtn->width, gbtn->height, colours[0][0][0]);
-    RendererClearDrawFlags(Lb_SPRITE_TRANSPAR4);
-    for (int battlr_id = 0; battlr_id < MESSAGE_BATTLERS_COUNT-1; battlr_id++)
-    {
-        int i = friendly_battler_list[MESSAGE_BATTLERS_COUNT * visbtl_id + battlr_id];
-        struct Thing* thing = thing_get(i);
-        if (thing_is_creature(thing))
-        {
-            draw_battle_head(thing, scr_pos_x + wdelta / 2, gbtn->scr_pos_y, units_per_px);
-            if (thing->index == battle_creature_over)
-            {
-              if ((get_gameturn() % (4 * gui_blink_rate)) >= 2 * gui_blink_rate)
-              {
-                  TbPixel col = player_flash_colours[(get_gameturn() % (4 * neutral_flash_rate)) / neutral_flash_rate];
-                  RendererAddDrawFlags((Lb_SPRITE_OUTLINE|0x0004));
-                  LbDrawBox(scr_pos_x, gbtn->scr_pos_y,
-                    wdelta, gbtn->height, col);
-                  RendererClearDrawFlags((Lb_SPRITE_OUTLINE|0x0004));
-              }
-            }
-            scr_pos_x -= wdelta;
-        }
-    }
+    gui_setup_battler_over(gbtn, true);
 }
 
 void gui_setup_enemy_over(struct GuiButton *gbtn)
 {
-    int visbtl_id = gbtn->btype_value & LbBFeF_IntValueMask;
-    if (battle_creature_over == 0)
+    gui_setup_battler_over(gbtn, false);
+}
+
+static void draw_battle_head(struct Thing *thing, int x, int y, int size)
+{
+    const short spr_idx = get_creature_model_icon(thing->model, CGI_HandSymbol);
+    const struct TbSprite* spr = get_panel_sprite(spr_idx);
+    const int longest_side = max(spr->SWidth, spr->SHeight);
+    if (!spr->SWidth || !spr->SHeight)
     {
-        struct Dungeon* dungeon = get_my_dungeon();
-        struct Thing* thing = INVALID_THING;
-        if (dungeon->visible_battles[visbtl_id] != 0)
-        {
-            int battlr_id = (lbDisplay.MMouseX * pixel_size - gbtn->scr_pos_x) / (gbtn->width / 7);
-            if (battlr_id < MESSAGE_BATTLERS_COUNT-1) {
-                thing = thing_get(enemy_battler_list[MESSAGE_BATTLERS_COUNT * visbtl_id + battlr_id]);
-            }
-        }
-        hover_cursor_over_creature_icon_in_battle_menu(gbtn, thing);
+        ERRORLOG("Trying to draw non existing icon in battle menu for %s", thing_model_name(thing));
+        return;
     }
+
+    const int bar_height = max(1, size / 20);
+    const int portrait_size = size - bar_height - 2;
+    const int scale = portrait_size * 16 / longest_side;
+    if (scale <= 0)
+        return;
+
+    const int width = (spr->SWidth * scale + 8) / 16;
+    const int height = (spr->SHeight * scale + 8) / 16;
+    const int left = x - width / 2;
+    const int top = y - size / 2 + (portrait_size - height) / 2;
+    const int owner_colour = get_player_color_idx(thing->owner);
+    if (local_hand_shows_flash(thing, LocalHandFlash_HealthFlower)
+        && (get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate)
+        LbSpriteDrawResizedOneColour(left, top, scale, spr, player_flash_colours[owner_colour]);
+    else
+        LbSpriteDrawResized(left, top, scale, spr);
+
+    const struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
+    const HitPoints max_health = max(1, cctrl->max_health);
+    const HitPoints health = min(max(0, thing->health), max_health);
+    const int bar_width = max(3, size / 2);
+    const int bar_x = x - bar_width / 2;
+    const int bar_y = y - size / 2 + portrait_size;
+    LbDrawBox(bar_x, bar_y, bar_width, bar_height + 2, colours[0][0][0]);
+    LbDrawBox(bar_x + 1, bar_y + 1, (bar_width - 2) * (int64_t)health / max_health,
+        bar_height, player_room_colours[owner_colour]);
+
+    const struct TbSprite* badge = get_button_sprite(GBS_creature_flower_level_01 + cctrl->exp_level);
+    const int badge_side = max(badge->SWidth, badge->SHeight);
+    if (badge_side != 0)
+    {
+        const int badge_scale = (portrait_size / 3) * 16 / badge_side;
+        const int badge_width = (badge->SWidth * badge_scale + 8) / 16;
+        const int badge_height = (badge->SHeight * badge_scale + 8) / 16;
+        if (badge_scale > 0)
+            LbSpriteDrawResized(left + width - badge_width, top + height - badge_height, badge_scale, badge);
+    }
+}
+
+static void gui_area_battlers(struct GuiButton *gbtn, TbBool friendly)
+{
+    const int visbtl_id = gbtn->btype_value & LbBFeF_IntValueMask;
+    const struct CreatureBattle* battle = creature_battle_get(get_my_dungeon()->visible_battles[visbtl_id]);
+    if (creature_battle_invalid(battle) || battle->fighters_num <= 0)
+        return;
+
+    const int slot_count = MESSAGE_BATTLERS_COUNT - 1;
+    const int slot_width = gbtn->width / slot_count;
+    const int icon_size = min(slot_width, gbtn->height) * 4 / 5;
+    const unsigned short *battlers = friendly ? friendly_battler_list : enemy_battler_list;
+    RendererAddDrawFlags(Lb_SPRITE_TRANSPAR4);
+    LbDrawBox(gbtn->scr_pos_x, gbtn->scr_pos_y, gbtn->width, gbtn->height, colours[0][0][0]);
+    RendererClearDrawFlags(Lb_SPRITE_TRANSPAR4);
+
+    for (int index = 0; index < slot_count; ++index)
+    {
+        struct Thing* thing = thing_get(battlers[MESSAGE_BATTLERS_COUNT * visbtl_id + index]);
+        if (!thing_is_creature(thing))
+            continue;
+
+        const int slot = friendly ? slot_count - 1 - index : index;
+        const int slot_x = gbtn->scr_pos_x + slot * slot_width;
+        draw_battle_head(thing, slot_x + slot_width / 2, gbtn->scr_pos_y + gbtn->height / 2, icon_size);
+        if (thing->index == battle_creature_over
+            && (get_gameturn() % (4 * gui_blink_rate)) >= 2 * gui_blink_rate)
+        {
+            TbPixel col = player_flash_colours[(get_gameturn() % (4 * neutral_flash_rate)) / neutral_flash_rate];
+            RendererAddDrawFlags(Lb_SPRITE_OUTLINE | 0x0004);
+            LbDrawBox(slot_x, gbtn->scr_pos_y, slot_width, gbtn->height, col);
+            RendererClearDrawFlags(Lb_SPRITE_OUTLINE | 0x0004);
+        }
+    }
+}
+
+void gui_area_friendly_battlers(struct GuiButton *gbtn)
+{
+    gui_area_battlers(gbtn, true);
 }
 
 void gui_area_enemy_battlers(struct GuiButton *gbtn)
 {
-    int visbtl_id = gbtn->btype_value & LbBFeF_IntValueMask;
-    struct Dungeon* dungeon = get_players_num_dungeon(my_player_number);
-    BattleIndex battle_id = dungeon->visible_battles[visbtl_id];
-    struct CreatureBattle* battle = creature_battle_get(battle_id);
-    if (creature_battle_invalid(battle)) {
-        return;
-    }
-    if (battle->fighters_num <= 0) {
-        return;
-    }
-    int units_per_px = (gbtn->width * 16 + 160 / 2) / 160;
-    int wdelta = gbtn->width / 7;
-    int scr_pos_x = gbtn->scr_pos_x;
-    RendererAddDrawFlags(Lb_SPRITE_TRANSPAR4);
-    LbDrawBox(gbtn->scr_pos_x, gbtn->scr_pos_y,
-        gbtn->width, gbtn->height, colours[0][0][0]);
-    RendererClearDrawFlags(Lb_SPRITE_TRANSPAR4);
-    for (int battlr_id = 0; battlr_id < MESSAGE_BATTLERS_COUNT-1; battlr_id++)
-    {
-        int i = enemy_battler_list[MESSAGE_BATTLERS_COUNT * visbtl_id + battlr_id];
-        struct Thing* thing = thing_get(i);
-        if (thing_is_creature(thing))
-        {
-            draw_battle_head(thing, scr_pos_x + wdelta / 2, gbtn->scr_pos_y, units_per_px);
-            if (thing->index == battle_creature_over)
-            {
-              if ((get_gameturn() % (4 * gui_blink_rate)) >= 2 * gui_blink_rate)
-              {
-                  TbPixel col = player_flash_colours[(get_gameturn() % (4 * neutral_flash_rate)) / neutral_flash_rate];
-                  RendererAddDrawFlags((Lb_SPRITE_OUTLINE|0x0004));
-                  LbDrawBox(scr_pos_x, gbtn->scr_pos_y,
-                    wdelta, gbtn->height, col);
-                  RendererClearDrawFlags((Lb_SPRITE_OUTLINE|0x0004));
-              }
-            }
-            scr_pos_x += wdelta;
-        }
-    }
+    gui_area_battlers(gbtn, false);
 }
 
 short zoom_to_fight(PlayerNumber plyr_idx)

@@ -304,7 +304,7 @@ endef
 $(eval $(call LINK_RULE,$(BIN),$(BIN:%.exe=%.map),$(STDOBJS) $(STD_MAIN_OBJ) $(RES) $(RUST_LIB),keeperfx.exe,keeperfx.map))
 $(eval $(call LINK_RULE,$(HVLOGBIN),$(HVLOGBIN:%.exe=%.map),$(HVLOGOBJS) $(HVLOG_MAIN_OBJ) $(RES) $(RUST_LIB),keeperfx_hvlog.exe,keeperfx_hvlog.map))
 $(eval $(call LINK_RULE,$(TEST_BIN),$(TEST_BIN:%.exe=%.map),$(TESTS_OBJ) $(STDOBJS) $(CU_OBJS) $(RES) $(RUST_LIB),tests.exe,tests.map))
-$(RUST_LIB): src/kfx/rust/lib.rs src/kfx/rust/creature_mesh.rs src/kfx/rust/frame_handoff.rs
+$(RUST_LIB): src/kfx/rust/lib.rs src/kfx/rust/creature_mesh.rs src/kfx/rust/cloth.rs src/kfx/rust/dig_plan.rs src/kfx/rust/frame_handoff.rs
 	$(MKDIR) "$(@D)"
 	$(RUSTC) --edition=2021 --crate-name kfx_rust --crate-type staticlib --target $(RUST_TARGET) -C panic=abort -C opt-level=2 -o "$@" "$<"
 $(OBJDIR)/std/centitoml/toml_api.o $(OBJDIR)/hvlog/centitoml/toml_api.o: deps/centitoml/toml_api.c

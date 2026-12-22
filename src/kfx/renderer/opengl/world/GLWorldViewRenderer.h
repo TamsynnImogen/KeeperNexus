@@ -35,7 +35,7 @@ public:
     // Deferred draw command (built during DrawIsometricView/DrawFrontView,
     // executed by GPURenderNow).
     struct DrawCmd {
-        enum Type {
+        enum Type : int32_t {
             CMD_TILES,
             CMD_IR_KEEPER_SPRITES,
             CMD_CLEAR_KSPR_ATLAS,
@@ -302,14 +302,18 @@ private:
     bool m_bridge_albedo_available = false; // GT
     bool m_nexus_room_albedo_available = false; // GT
     bool m_nexus_room_surface_albedo_available = false; // GT
+    bool m_casino_kit_albedo_available = false;
     bool m_casino_albedo_available = false; // GT
     int32_t m_model_layer_limit = 64; // GT
-    GpuResourceHandle m_model_albedo = kInvalidGpuResource;    // GT
-    GpuResourceHandle m_rt_model_albedo = kInvalidGpuResource; // RT
-    bool m_model_albedo_checked = false;  // GT
-    bool m_model_albedo_mipmapped = false; // RT
-    std::vector<std::string> m_model_textures; // GT, layer order
-    GLint m_loc_model_albedo_available = -1;
+    struct ModelAtlas {
+        GpuResourceHandle handle = kInvalidGpuResource;
+        GpuResourceHandle rt_handle = kInvalidGpuResource;
+        bool mipmapped = false;
+        std::vector<std::string> names;
+        GLint available = -1;
+    };
+    std::array<ModelAtlas, 2> m_models; // Separate 512 and 1024 arrays to avoid enlarging legacy textures.
+    bool m_model_albedo_checked = false;
     void load_model_albedo();
     bool m_wall_albedo_mipmapped = false; // RT
     GpuResourceHandle m_lair_albedo = kInvalidGpuResource;    // GT
@@ -323,6 +327,12 @@ private:
     GLint  m_loc_tile_atlas  = -1;
     GLint  m_loc_palette     = -1;   // sampler2D u_palette (unit 1)
     GLint  m_loc_wall_albedo_available = -1;
+    std::vector<float> m_corridor_lights, m_rt_corridor_lights;
+    std::vector<float> m_portal_mist, m_rt_portal_mist;
+    GLint m_loc_mist_view = -1, m_loc_mist = -1;
+    GLint m_loc_lamp_count = -1, m_loc_lamp_anchors = -1, m_loc_lamp_view = -1;
+    float m_kit_time = 0.f, m_rt_kit_time = 0.f;
+    GLint m_loc_kit_time = -1;
     GLint  m_loc_water_time = -1;
     GLint  m_loc_wall_colour_matrix = -1;
     GLint  m_loc_wall_colour_offset = -1;
@@ -360,6 +370,8 @@ private:
 
     // CPU-side vertex staging buffer (dynamic VBO)
     static const int k_initial_verts = 65536;   // starting VBO size; grows to fit the frame
+    KfxWorldPass* m_rust_world = nullptr;
+    uint64_t m_rust_frames = 0, m_rust_vertices = 0;
     int m_vert_count     = 0;   // GT: vertex count in WorldCommandBuffers::tile_verts
     int m_cmd_vert_start = 0;   // GT: start index of current accumulating tile batch
 

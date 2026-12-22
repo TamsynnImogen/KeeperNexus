@@ -1665,21 +1665,23 @@ void gui_area_big_spell_button(struct GuiButton *gbtn)
     const struct PlayerInfo *player = get_displayed_player();
     const struct Dungeon *dungeon = get_players_dungeon(player);
     const GoldAmount price = compute_power_price(player->id_number, power, 0);
+    const TbBool available = is_power_available(player->id_number, power);
+    const TbBool uses_mana = power_uses_mana(player->id_number, power);
     const TbBool affordable = power_spending_balance(dungeon, power) >= price;
     const char *name = get_string(stats->name_stridx);
     const int icon_width = gbtn->width / 4;
     const TbBool active = sidebar_power_active(power, dungeon);
     const struct TbSprite *emblem = sidebar_spell_icon(power_code_name(power), min(icon_width - 2, gbtn->height - 6),
-        true, false, !affordable, sidebar_item_background(false, active), sidebar_item_background(true, active));
+        true, false, !available || !affordable, sidebar_item_background(false, active), sidebar_item_background(true, active));
     const struct SidebarDetails details = sidebar_details_card_rows(gbtn, icon_width, name, 4, active);
     if (emblem != NULL)
         sidebar_draw_emblem(gbtn, icon_width, emblem);
     else
-        sidebar_item_icon(gbtn, stats->bigsym_sprite_idx + !affordable, icon_width);
+        sidebar_item_icon(gbtn, stats->bigsym_sprite_idx + (!available || !affordable), icon_width);
     char text[48];
-    if (power_uses_mana(player->id_number, power))
+    if (uses_mana)
     {
-        snprintf(text, sizeof(text), "%ld", (long)price);
+        snprintf(text, sizeof(text), "%ld mana", (long)price);
         sidebar_label_coloured(text, details.x, details.y + details.line, details.width, details.line,
             sidebar_colours[SidebarManaPrice], false, affordable ? INGAME_MANA_PRICE_RGB : 0x589ED2u);
     }
@@ -1694,10 +1696,15 @@ void gui_area_big_spell_button(struct GuiButton *gbtn)
     const int32_t mana_lock = power_worker_mana_lock(dungeon, power);
     if (mana_lock > 0)
     {
-        snprintf(text, sizeof(text), "%ld locked", (long)mana_lock);
+        snprintf(text, sizeof(text), "Reserves %ld capacity", (long)mana_lock);
         sidebar_label_coloured(text, details.x, details.y + 2 * details.line, details.width, details.line,
             sidebar_colours[SidebarManaLock], false, 0xD2A5FAu);
     }
+
+    if (!available)
+        sidebar_detail_line(&details, 3, "Unavailable", SidebarMuted);
+    else if (!affordable)
+        sidebar_detail_line(&details, 3, uses_mana ? "Not enough mana" : "Not enough gold", SidebarMuted);
 
     if ((stats->config_flags & PwCF_HasProgress) != 0)
     {

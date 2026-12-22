@@ -102,12 +102,13 @@ enum CreatureModelFlags {
 #define Job_TAKE_SLEEP          (1LL << 22)
 #define Job_ALCHEMY             (1LL << 23)
 #define Job_CASINO              (1LL << 24)
+#define Job_TAVERN_ROAST        (1LL << 25)
 //TODO Nonexisting - TO ADD LATER - digger jobs
-#define Job_IMPROVE_GROUND      (1LL << 25)
-#define Job_REINFORCE_WALL      (1LL << 26)
+#define Job_IMPROVE_GROUND      (1LL << 26)
+#define Job_REINFORCE_WALL      (1LL << 27)
 //TODO Nonexisting - TO ADD LATER - anger jobs
-#define Job_KILL_OWN_CREATURE   (1LL << 27)
-#define Job_DESTROY_OWN_ROOM    (1LL << 28)
+#define Job_KILL_OWN_CREATURE   (1LL << 28)
+#define Job_DESTROY_OWN_ROOM    (1LL << 29)
 #define Job_LEAVE_DUNGEON       (1LL << 29)
 #define Job_STEAL_OWN_GOLD      (1LL << 30)
 #define Job_DAMAGE_OWN_WALLS    (1LL << 31)

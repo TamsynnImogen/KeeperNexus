@@ -17,7 +17,7 @@ SUBTILES = SIZE * SUBTILES_PER_SLAB + 1
 
 ROCK, GOLD, EARTH = 0, 1, 2
 PATH, CLAIMED, LAVA, WATER, PORTAL = 10, 11, 12, 13, 14
-HEART, GEMS = 26, 52
+HEART, TEMPLE, GEMS = 26, 32, 52
 BLOOD, TOXIC = 75, 76
 ABYSS, PERMAFROST, BRIMSTONE = 61, 78, 79
 PLAYER, NEUTRAL = 0, 5
@@ -65,6 +65,13 @@ def terrain():
     return slabs, owners
 
 
+# Room wall slabs and the room floor each one faces: Portal, Treasury, Library,
+# Prison, Torture Chamber, Training Room, Heart, Workshop, Scavenger Room,
+# Temple, Graveyard, Hatchery, Lair, Barracks, Alchemy Lab, Arena, Beast Den,
+# Spirit Chamber, Tavern and Casino.
+ROOM_WALLS = {wall: (wall - 1,) for wall in (15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41,
+                                             69, 82, 84, 86, 88, 94)}
+
 def terrain_files():
     slabs, owners = terrain()
     config = ROOT / "config" / "fxdata"
@@ -79,7 +86,28 @@ def terrain_files():
             kind = CLAIMED
         if kind == PORTAL and (x, y) != PORTAL_CENTER:
             kind = PATH
-        return slabset[f"slab{kind}"]["CENTER"]["Columns"]
+        pattern = "CENTER"
+        if kind == TEMPLE:
+            # Only fully surrounded Temple slabs are sacrificial. Keep the
+            # perimeter available for prayer and match the native corner posts.
+            def same(dx, dy):
+                return (0 <= x+dx < SIZE and 0 <= y+dy < SIZE
+                        and slabs[y+dy][x+dx] == kind and owners[y+dy][x+dx] == owners[y][x])
+            edges = ''.join(side for side,dx,dy in (('N',0,-1),('S',0,1),('W',-1,0),('E',1,0))
+                            if not same(dx,dy))
+            if edges or not all(same(dx,dy) for dx in (-1,1) for dy in (-1,1)):
+                pattern = edges if edges and edges in slabset[f"slab{kind}"] else "ALL"
+        variants = slabset[f"slab{kind}"]
+        if kind - 1 in ROOM_WALLS.get(kind, ()):
+            # A room wall's CENTER is an empty placeholder. The game picks the
+            # variant whose decorated face looks into the room (kind - 1) beside it.
+            def room(dx, dy):
+                return 0 <= x+dx < SIZE and 0 <= y+dy < SIZE and slabs[y+dy][x+dx] == kind - 1
+            ns = ''.join(side for side,dy in (('N',-1),('S',1)) if room(0,dy))
+            we = ''.join(side for side,dx in (('W',-1),('E',1)) if room(dx,0))
+            pattern = ns + we if len(ns) < 2 and len(we) < 2 and ns + we else "ALL"
+        # Bridges list only edge variants. Their first is the solid plank deck.
+        return variants.get(pattern, next(iter(variants.values())))["Columns"]
 
     terrain_columns = [[patterns(x, y) for x in range(SIZE)] for y in range(SIZE)]
     column_ids = {0: 0}

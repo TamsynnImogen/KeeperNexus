@@ -18,6 +18,8 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "room_library.h"
+#include "room_mesh.h"
+#include "ariadne_update.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -27,6 +29,7 @@
 #include "player_data.h"
 #include "dungeon_data.h"
 #include "thing_data.h"
+#include "thing_list.h"
 #include "thing_objects.h"
 #include "thing_effects.h"
 #include "thing_physics.h"
@@ -268,32 +271,97 @@ TbBool update_or_add_players_research_amount(PlayerNumber plyr_idx, long rtyp, l
   return add_research_to_player(plyr_idx, rtyp, rkind, amount);
 }
 
-static struct Coord3d complete_spell_research_at_library(PlayerNumber owner)
+// Use the existing Archives variant field (quarter turns) for pile size.
+// Only occupy clear slab centres, leaving the lanes between slabs walkable.
+static void shelve_research(const struct Room *room, TbBool spell, struct Coord3d *pos)
+{
+    // Reserve more sites for spells, which follow rooms in the sandbox.
+    const int slabs_per_pile = spell ? 2 : 5;
+    const int limit = (room->slabs_count + slabs_per_pile - 1) / slabs_per_pile;
+    struct Thing *shortest = NULL;
+    int piles = 0, best = 0;
+    MapSubtlCoord bx = 0, by = 0;
+    SlabCodedCoords slab = room->slabs_list;
+    for (int i = 0; slab && i < room->slabs_count; ++i, slab = get_next_slab_number_in_room(slab))
+    {
+        const int sx = slb_num_decode_x(slab), sy = slb_num_decode_y(slab);
+        const int x = slab_subtile_center(sx), y = slab_subtile_center(sy);
+        struct Thing *pile = find_base_thing_on_mapwho(TCls_Object, ObjMdl_ArchivesClutter, x, y);
+        if (thing_exists(pile))
+        {
+            ++piles;
+            if (!shortest || pile->move_angle_xy < shortest->move_angle_xy)
+                shortest = pile;
+            continue;
+        }
+        if (room_decoration_at(x,y) || (sx == subtile_slab(room->central_stl_x) && sy == subtile_slab(room->central_stl_y))
+            || thing_exists(find_base_thing_on_mapwho(TCls_Object, 0, x, y))
+            || thing_exists(find_base_thing_on_mapwho(TCls_Creature, 0, x, y)))
+            continue;
+        // Prefer the reading alcoves and keep narrow enclosed shelves clear.
+        const unsigned walls = room_decor_layout_at(sx,sy)->walls;
+        if ((walls & (walls-1)) != 0)
+            continue;
+        const int score = (walls ? 256 : 1) + (sx*73 + sy*137) % 251;
+        if (score > best)
+        {
+            best = score;
+            bx = x;
+            by = y;
+        }
+    }
+    if (piles >= limit || !best)
+    {
+        if (shortest && shortest->move_angle_xy < 2*DEGREES_90)
+        {
+            shortest->move_angle_xy += DEGREES_90;
+            *pos = shortest->mappos;
+        }
+        return;
+    }
+    struct Coord3d spot = *pos;
+    spot.x.val = subtile_coord_center(bx);
+    spot.y.val = subtile_coord_center(by);
+    spot.z.val = get_floor_height_at(&spot);
+    struct Thing *pile = create_object(&spot, ObjMdl_ArchivesClutter, room->owner,
+        get_slab_number(subtile_slab(bx), subtile_slab(by)));
+    if (!thing_exists(pile))
+        return;
+    pile->move_angle_xy = spell ? DEGREES_90 : 0;
+    *pos = spot;
+    update_navigation_triangulation(bx-1, by-1, bx+1, by+1);
+}
+
+static struct Coord3d complete_library_research(struct Room *library, TbBool spell)
 {
     struct Coord3d pos = {0};
-    struct Room *library = find_room_of_role_with_spare_capacity(owner, RoRoF_Research, 0);
     if (room_is_invalid(library))
         return pos;
-
+    const PlayerNumber owner = library->owner;
     pos.x.val = subtile_coord_center(library->central_stl_x);
     pos.y.val = subtile_coord_center(library->central_stl_y);
     pos.z.val = get_floor_height_at(&pos);
     if (strcmp(object_code_name(ObjMdl_ArchivesClutter), "NEXUS_ARCHIVES_CLUTTER") == 0)
     {
-        struct Thing *clutter = create_object(&pos, ObjMdl_ArchivesClutter, owner, -1);
-        if (!thing_is_invalid(clutter))
+        if (get_library_mesh())
+            shelve_research(library, spell, &pos);
+        else if (spell)
         {
-            struct Coord3d storage_pos;
-            if (find_random_valid_position_for_thing_in_room_avoiding_object(clutter, library, &storage_pos))
+            struct Thing *clutter = create_object(&pos, ObjMdl_ArchivesClutter, owner, -1);
+            if (!thing_is_invalid(clutter))
             {
-                storage_pos.z.val = get_thing_height_at(clutter, &storage_pos);
-                clutter->parent_idx = get_slab_number(subtile_slab(storage_pos.x.stl.num), subtile_slab(storage_pos.y.stl.num));
-                clutter->move_angle_xy = GAME_RANDOM(4) * DEGREES_90;
-                move_thing_in_map(clutter, &storage_pos);
-                pos = storage_pos;
+                struct Coord3d storage_pos;
+                if (find_random_valid_position_for_thing_in_room_avoiding_object(clutter, library, &storage_pos))
+                {
+                    storage_pos.z.val = get_thing_height_at(clutter, &storage_pos);
+                    clutter->parent_idx = get_slab_number(subtile_slab(storage_pos.x.stl.num), subtile_slab(storage_pos.y.stl.num));
+                    clutter->move_angle_xy = GAME_RANDOM(4) * DEGREES_90;
+                    move_thing_in_map(clutter, &storage_pos);
+                    pos = storage_pos;
+                }
+                else
+                    destroy_object(clutter);
             }
-            else
-                destroy_object(clutter);
         }
     }
     create_effect(&pos, TngEff_ResearchComplete, owner);
@@ -337,7 +405,8 @@ static void process_player_research(PlayerNumber plyr_idx)
         research_completed = add_power_to_player(power, plyr_idx);
         if (research_completed)
         {
-            pos = complete_spell_research_at_library(plyr_idx);
+            room = find_room_of_role_with_spare_capacity(plyr_idx, RoRoF_Research, 0);
+            pos = complete_library_research(room, true);
             event_create_event(pos.x.val, pos.y.val, EvKind_NewSpellResrch, plyr_idx, power);
             output_player_message(plyr_idx, SMsg_ResearchedSpell, 0);
         }
@@ -351,14 +420,9 @@ static void process_player_research(PlayerNumber plyr_idx)
             event_create_event(0, 0, EvKind_NewRoomResrch, plyr_idx, rkind);
             dungeon->room_buildable[rkind] |= 3; // Player may build room and may research it again
             output_player_message(plyr_idx, SMsg_ResearchedRoom, 0);
-            room = find_room_of_role_with_spare_room_item_capacity(plyr_idx, RoRoF_PowersStorage);
-            if (!room_is_invalid(room))
-            {
-                pos.x.val = subtile_coord_center(room->central_stl_x);
-                pos.y.val = subtile_coord_center(room->central_stl_y);
-                pos.z.val = get_floor_height_at(&pos);
-                create_effect(&pos, TngEff_ResearchComplete, room->owner);
-            }
+            room = get_library_mesh() ? find_room_of_role_with_spare_capacity(plyr_idx, RoRoF_Research, 0)
+                : find_room_of_role_with_spare_room_item_capacity(plyr_idx, RoRoF_PowersStorage);
+            complete_library_research(room, false);
             research_completed = true;
         }
         break;

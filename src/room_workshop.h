@@ -71,6 +71,8 @@ void set_manufacture_level(struct Dungeon *dungeon);
 TbBool create_workshop_object_in_workshop_room(PlayerNumber plyr_idx, ThingClass tng_class, ThingModel tng_kind);
 struct Thing *create_crate_in_workshop(struct Room *room, ThingModel cratngmodel, MapSubtlCoord stl_x, MapSubtlCoord stl_y);
 
+void refresh_workshop_crate_path(MapSubtlCoord x, MapSubtlCoord y);
+TbBool workshop_crate_space_free(MapSubtlCoord x, MapSubtlCoord y);
 TbBool remove_workshop_object_from_player(PlayerNumber owner, ThingModel objmodel);
 long get_doable_manufacture_with_minimal_amount_available(const struct Dungeon *dungeon, int * mnfctr_class, int * mnfctr_kind);
 TbBool get_next_manufacture(struct Dungeon *dungeon);

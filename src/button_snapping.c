@@ -142,7 +142,8 @@ static float get_battle_buttons_top_score(const struct GuiButton* gbtn, long *bt
 
     TbBool friendly = (gbtn->ptover_event == gui_setup_friend_over);
 
-    for (int i = 0; i < MESSAGE_BATTLERS_COUNT; i++) {
+    const int slot_count = MESSAGE_BATTLERS_COUNT - 1;
+    for (int i = 0; i < slot_count; i++) {
         struct Thing* thing;
         if (friendly)
             thing = thing_get(friendly_battler_list[(MESSAGE_BATTLERS_COUNT * visbtl_id) + i]);
@@ -151,12 +152,9 @@ static float get_battle_buttons_top_score(const struct GuiButton* gbtn, long *bt
         
         if (thing_exists(thing) && thing_revealed(thing, my_player_number))
         {
-            const int slot_w = gbtn->width / 7;
-            int btn_x;
-            if (friendly)
-                btn_x = gbtn->scr_pos_x + (6 - i) * slot_w + slot_w / 2;
-            else
-                btn_x = gbtn->scr_pos_x + i * slot_w + slot_w / 2;
+            const int slot_w = gbtn->width / slot_count;
+            const int slot = friendly ? slot_count - 1 - i : i;
+            const int btn_x = gbtn->scr_pos_x + slot * slot_w + slot_w / 2;
             
             float score = get_button_score(mouse_x, mouse_y, btn_x, btn_y, dx, dy, MIN_DOT);
             if (score > best_score) {

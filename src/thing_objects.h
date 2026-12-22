@@ -130,6 +130,7 @@ enum ObjectModels
     ObjMdl_SpecboxMakeAngry = 172,
     ObjMdl_SpecboxMakeUnsafe = 173,
     ObjMdl_ArchivesClutter = 197,
+    ObjMdl_TavernSupplies = 198,
 };
 
 /**

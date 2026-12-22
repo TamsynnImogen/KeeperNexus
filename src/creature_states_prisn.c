@@ -44,6 +44,7 @@
 #include "room_jobs.h"
 #include "room_list.h"
 
+#include "room_mesh.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -317,7 +318,16 @@ static TbBool setup_move_inside_prison_cage(struct Thing *creatng, const struct 
             continue;
         const MapSubtlCoord stl_x = slab_subtile(slb_x, GAME_RANDOM(STL_PER_SLB));
         const MapSubtlCoord stl_y = slab_subtile(slb_y, GAME_RANDOM(STL_PER_SLB));
-        return setup_person_move_to_position(creatng, stl_x, stl_y, NavRtF_Default);
+        // Keep the random starting point, skipping occupied bedding and pails.
+        for (int offset = 0; offset < STL_PER_SLB * STL_PER_SLB; ++offset)
+        {
+            int cell = (stl_x % STL_PER_SLB + STL_PER_SLB * (stl_y % STL_PER_SLB) + offset) % (STL_PER_SLB * STL_PER_SLB);
+            MapSubtlCoord x = slab_subtile(slb_x, cell % STL_PER_SLB);
+            MapSubtlCoord y = slab_subtile(slb_y, cell / STL_PER_SLB);
+            if (!room_decoration_at(x, y))
+                return setup_person_move_to_position(creatng, x, y, NavRtF_Default);
+        }
+        return false;
     }
     return false;
 }

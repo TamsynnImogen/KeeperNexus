@@ -18,6 +18,10 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "room_workshop.h"
+#include "ariadne.h"
+#include "ariadne_update.h"
+#include "room_mesh.h"
+#include "thing_list.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -41,6 +45,35 @@
 #include "post_inc.h"
 
 /******************************************************************************/
+// A stored crate occupies a full subtile. Refresh the routes only when
+// its occupancy has changed, once ownership and the map list agree.
+void refresh_workshop_crate_path(MapSubtlCoord x, MapSubtlCoord y)
+{
+    if (nav_map_initialised && get_slabmap_for_subtile(x,y)->kind == SlbT_WORKSHOP && get_workshop_mesh())
+        update_navigation_triangulation(x-1, y-1, x+1, y+1);
+}
+
+TbBool workshop_crate_space_free(MapSubtlCoord x, MapSubtlCoord y)
+{
+    if (get_slabmap_for_subtile(x,y)->kind != SlbT_WORKSHOP || !get_workshop_mesh())
+        return true;
+    if (room_decoration_at(x,y))
+        return false;
+    // An adjacent worker can straddle the boundary during a swing or step.
+    for (int j = y-1; j <= y+1; ++j)
+    for (int i = x-1; i <= x+1; ++i)
+    {
+        const struct Thing *worker = find_base_thing_on_mapwho(TCls_Creature,0,i,j);
+        if (!thing_exists(worker))
+            continue;
+        int clearance = (COORD_PER_STL + thing_nav_sizexy(worker))/2;
+        if (abs(worker->mappos.x.val - subtile_coord_center(x)) <= clearance
+            && abs(worker->mappos.y.val - subtile_coord_center(y)) <= clearance)
+            return false;
+    }
+    return true;
+}
+
 TbBool add_workshop_object_to_workshop(struct Room *room,struct Thing *cratetng)
 {
     if (!room_role_matches(room->kind, RoRoF_CratesStorage)) {
@@ -131,6 +164,7 @@ TbBool create_workshop_object_in_workshop_room(PlayerNumber plyr_idx, ThingClass
         return false;
     }
     struct Dungeon* dungeon = get_dungeon(plyr_idx);
+    refresh_workshop_crate_path(pos.x.stl.num,pos.y.stl.num);
     const EventKind event = tngclass == TCls_Door ? EvKind_NewDoor : EvKind_NewTrap;
     unsigned char *flags = tngclass == TCls_Door ? &dungeon->mnfct_info.door_build_flags[tngmodel]
         : &dungeon->mnfct_info.trap_build_flags[tngmodel];
@@ -478,7 +512,9 @@ TbBool remove_workshop_object_from_player(PlayerNumber owner, ThingModel objmode
         WARNLOG("Crate thing index %d isn't placed existing room; removing anyway",(int)cratetng->index);
     }
     create_effect(&cratetng->mappos, imp_spangle_effects[get_player_color_idx(cratetng->owner)], cratetng->owner);
+    const MapSubtlCoord x = cratetng->mappos.x.stl.num, y = cratetng->mappos.y.stl.num;
     destroy_object(cratetng);
+    refresh_workshop_crate_path(x,y);
     return true;
 }
 

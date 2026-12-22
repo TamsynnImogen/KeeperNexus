@@ -38,7 +38,8 @@ enum SpecialDiggerTask {
     DigTsk_PicksUpCrateForWorkshop,
     DigTsk_DigOrMine,
     DigTsk_PicksUpGoldPile, // 10
-    DigTsk_SaveUnconscious
+    DigTsk_SaveUnconscious,
+    DigTsk_FetchTavernFood
 };
 
 enum SpecialLastJobKinds {

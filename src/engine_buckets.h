@@ -237,6 +237,7 @@ enum WallTextureLayer {
 // Material layers at and above this value select a creature model texture:
 // layer - WALL_TEXTURE_MODEL_BASE is the one-based model albedo layer.
 #define WALL_TEXTURE_MODEL_BASE 192
+#define WALL_TEXTURE_MODEL_HD_BASE 384
 #define WALL_TEXTURE_LAIR_BASE 512
 
 // Model-only values in the team_colour byte. Lower values are emission strengths.

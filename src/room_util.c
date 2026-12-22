@@ -44,6 +44,8 @@
 #include "keeperfx.hpp"
 #include "frontend.h"
 #include <math.h>
+#include "room_arena.h"
+#include "room_mesh.h"
 #include "post_inc.h"
 
 /******************************************************************************/
@@ -149,6 +151,10 @@ void process_rooms(void)
       }
       if (room->kind == RoK_ENTRANCE)
           process_entrance_smoke(room);
+      if (room->kind == RoK_ARENA)
+          process_nexus_arena(room);
+      if (room->kind == RoK_BEAST_DEN)
+          process_nexus_den(room);
       if (room_has_surrounding_flames(room->kind) && ((game.view_mode_flags & GNFldD_RoomFlameProcessing) != 0)) {
           process_room_surrounding_flames(room);
       }

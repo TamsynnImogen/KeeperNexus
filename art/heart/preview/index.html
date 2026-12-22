@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keeper Nexus · Dungeon Heart</title>
+<style>
+:root{color-scheme:dark;--gold:#efba68;--line:#514536;font:15px/1.45 system-ui;background:#151619;color:#f5ede0}
+body{max-width:1440px;margin:0 auto;padding:clamp(10px,2vw,28px)}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small{color:var(--gold);font:600 12px monospace;letter-spacing:.15em}
+h1{font:normal 38px Georgia,serif;margin:5px 0 12px}
+button,a{font:inherit;color:#f3e6d6;cursor:pointer}
+button{padding:6px 14px;background:#242429;border:1px solid var(--line);border-radius:4px}
+button[aria-pressed=true]{color:#161414;background:var(--gold)}
+a{color:var(--gold);text-underline-offset:4px}
+main{position:relative;width:min(100%,calc(121vh - 110px));margin:auto;min-width:min(100%,720px)}
+figure{margin:0;position:relative;aspect-ratio:8/5;overflow:hidden;--cut:32%;border:1px solid var(--line)}
+img{display:block;width:100%;height:100%;object-fit:contain}
+#old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+i{position:absolute;left:var(--cut);top:0;bottom:0;border-left:2px solid var(--gold);pointer-events:none}
+i:after{position:absolute;top:50%;left:0;transform:translate(-50%,-50%);content:"↔";background:var(--gold);color:#211d1b;font:bold 24px/38px system-ui;width:38px;text-align:center;border-radius:50%}
+input{opacity:0;position:absolute;width:100%;height:100%;inset:0;margin:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+footer{padding:10px 0;color:#b5b2b0;font-size:14px}
+</style>
+<main>
+<header>
+<div><small>◆ KEEPER NEXUS</small><h1>Dungeon Heart</h1></div>
+<nav aria-label="Camera">
+<button aria-pressed="true" data-view="room">Open room</button>
+<button aria-pressed="false" data-view="detail">Close-up</button>
+<a href="vault.png">Fortified room</a>
+</nav>
+</header>
+<figure>
+<img id="fresh" src="room.png" alt="The new ruby Heart on a stepped plinth with four braziers">
+<img id="old" src="room-baseline.png" alt="The installed Heart in the same Sandbox location">
+<i></i><input type="range" min="0" max="100" value="26" aria-label="Percentage of installed art visible">
+</figure>
+<footer><a id="before" href="room-baseline.png">WFTO baseline</a><span>Drag to compare in-game captures</span><a id="after" href="room.png">New Heart</a></footer>
+<footer><a href="heartbeat.mp4">Watch the heartbeat</a><a href="smoke-blue.png">Blue team smoke</a><a href="../studio.png">Blender render</a><a href="../../room-references/07-dungeon-heart.png">Concept sheet</a></footer>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const slider = document.querySelector('input')
+slider.oninput = () => document.querySelector('figure').style.setProperty('--cut',slider.value+'%')
+slider.oninput()
+for (const b of document.querySelectorAll('button')) b.onclick = () => {
+  const view = b.dataset.view
+  el('fresh').src = el('after').href = view+'.png'
+  el('old').src = el('before').href = view+'-baseline.png'
+  for(const item of document.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item===b))
+}
+</script>
+</html>

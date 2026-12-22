@@ -186,14 +186,7 @@ long get_flee_position(struct Thing *creatng, struct Coord3d *pos)
         pos->z.val = lairtng->mappos.z.val;
     }
     else
-    if (creature_can_get_to_dungeon_heart(creatng, creatng->owner))
-    {
-        struct Thing* heartng = get_player_soul_container(creatng->owner);
-        TRACE_THING(heartng);
-        pos->x.val = heartng->mappos.x.val;
-        pos->y.val = heartng->mappos.y.val;
-        pos->z.val = heartng->mappos.z.val;
-    } else
+    if (!find_reachable_player_heart_approach(creatng, creatng->owner, pos))
     {
         struct PlayerInfo* player = get_player(creatng->owner);
         if (is_active_keeper(player) && (player->victory_state != VicS_LostLevel) )
@@ -204,9 +197,7 @@ long get_flee_position(struct Thing *creatng, struct Coord3d *pos)
             }
             return 0;
         }
-        pos->x.stl.pos = creatng->mappos.x.stl.pos;
-        pos->y.stl.pos = creatng->mappos.y.stl.pos;
-        pos->z.stl.pos = creatng->mappos.z.stl.pos;
+        *pos = creatng->mappos;
     }
     return 1;
 }
@@ -224,9 +215,7 @@ TbBool setup_combat_flee_position(struct Thing *thing)
         {
             SYNCDBG(8,"Couldn't get a flee position for %s index %d", thing_model_name(thing), (int)thing->index);
         }
-        cctrl->flee_pos.x.stl.pos = thing->mappos.x.stl.pos;
-        cctrl->flee_pos.y.stl.pos = thing->mappos.y.stl.pos;
-        cctrl->flee_pos.z.stl.pos = thing->mappos.z.stl.pos;
+        cctrl->flee_pos = thing->mappos;
         return false;
     }
     return true;

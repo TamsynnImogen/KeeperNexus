@@ -8,10 +8,21 @@
 extern "C" {
 #endif
 
+/** Relative subtile offsets from the target slab centre, middle first. */
+struct KfxDigOffset { int8_t x, y; };
+struct KfxDigPlan { struct KfxDigOffset faces[4][3]; };
+struct KfxDigPlan kfx_dig_plan(int32_t x, int32_t y, int32_t worker_x, int32_t worker_y);
+struct KfxDigPlan kfx_dig_drop_plan(uint8_t first);
+
 struct CreatureMesh;
 /** The input stays readable and immutable until the mesh has been freed. */
 const struct CreatureMesh *kfx_knm_parse(const uint8_t *data, size_t length);
 void kfx_knm_free(const struct CreatureMesh *mesh);
+
+/** Render thread only. xyz is the current rotated skinned pose in map units. */
+void kfx_cloth_step(const void *cloth, float (*xyz)[3], uint32_t slot, uint32_t born,
+    int64_t time_ns, float x, float y, float z, uint32_t quality);
+void kfx_cloth_reset(void);
 
 struct FrameHandoff;
 /** The owner frees the handle only after joining the worker thread. */

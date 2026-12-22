@@ -496,7 +496,7 @@ TbBool creature_can_approach_heart(struct Thing *creature, const struct Thing *h
  * @return
  * @see creature_can_get_to_any_of_players_rooms() is a function used in similar manner.
  */
-TbBool creature_can_get_to_dungeon_heart(struct Thing *creatng, PlayerNumber plyr_idx)
+TbBool find_reachable_player_heart_approach(struct Thing *creatng, PlayerNumber plyr_idx, struct Coord3d *pos)
 {
     SYNCDBG(18,"Starting");
     struct PlayerInfo* player = get_player(plyr_idx);
@@ -516,7 +516,13 @@ TbBool creature_can_get_to_dungeon_heart(struct Thing *creatng, PlayerNumber ply
         SYNCDBG(18,"The %s index %d cannot get to player %d due to heart state",thing_model_name(creatng),(int)creatng->index,(int)plyr_idx);
         return false;
     }
-    return creature_can_approach_heart(creatng, heartng);
+    return find_reachable_heart_approach(creatng, heartng, pos, NavRtF_Default);
+}
+
+TbBool creature_can_get_to_dungeon_heart(struct Thing *creatng, PlayerNumber plyr_idx)
+{
+    struct Coord3d pos;
+    return find_reachable_player_heart_approach(creatng, plyr_idx, &pos);
 }
 
 TbBool creature_can_head_for_room(struct Thing *thing, struct Room *room, int flags)
@@ -602,6 +608,16 @@ long creature_move_to_using_gates(struct Thing *thing, struct Coord3d *pos, Move
         return  1;
     }
     struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
+    if (cctrl->arid.update_state == AridUpSt_Wallhug
+        && nextpos.x.val == thing->mappos.x.val && nextpos.y.val == thing->mappos.y.val)
+    {
+        // The step can finish before the turn does. Continue facing along the wall
+        // so Ariadne can choose the next step once the creature is aligned.
+        const long heading = (cctrl->arid.wallhug_angle + (backward ? DEGREES_180 : 0)) & ANGLE_MASK;
+        creature_turn_to_face_angle(thing, heading);
+        creature_set_speed(thing, 0);
+        return 0;
+    }
     if ( backward )
     {
         if (creature_turn_to_face_backwards(thing, &nextpos) > 0)

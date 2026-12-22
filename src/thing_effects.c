@@ -208,17 +208,17 @@ struct Thing *create_effect_element(const struct Coord3d *pos, ThingModel eelmod
     return thing;
 }
 
-void create_team_smoke(const struct Coord3d *pos, PlayerNumber owner, unsigned char colour, int scale_percent)
+struct Thing *create_team_smoke(const struct Coord3d *pos, PlayerNumber owner, unsigned char colour, int scale_percent)
 {
     static const ThingModel smoke_models[COLOURS_COUNT] = {
         TngEffElm_RedSmokePuff, TngEffElm_BlueSmokePuff, TngEffElm_GreenSmokePuff, TngEffElm_YellowSmokePuff,
         TngEffElm_WhiteSmokePuff, TngEffElm_None, TngEffElm_PurpleSmokePuff, TngEffElm_BlackSmokePuff, TngEffElm_OrangeSmokePuff,
     };
     if (colour >= COLOURS_COUNT || smoke_models[colour] == TngEffElm_None)
-        return;
+        return INVALID_THING;
     struct Thing *puff = create_effect_element(pos, smoke_models[colour], owner);
     if (thing_is_invalid(puff))
-        return;
+        return INVALID_THING;
 
     puff->anim_speed = max(1, 3 * puff->anim_speed / 4);
     puff->health = get_lifespan_of_animation(puff->anim_sprite, puff->anim_speed);
@@ -227,6 +227,7 @@ void create_team_smoke(const struct Coord3d *pos, PlayerNumber owner, unsigned c
     puff->veloc_base.x.val = (int)UNSYNC_RANDOM(17) - 8;
     puff->veloc_base.y.val = (int)UNSYNC_RANDOM(17) - 8;
     puff->veloc_base.z.val = 11 + UNSYNC_RANDOM(6);
+    return puff;
 }
 
 void process_spells_affected_by_effect_elements(struct Thing *thing)
@@ -746,6 +747,15 @@ void effect_generate_effect_elements(const struct Thing *thing)
             TRACE_THING(elemtng);
             if (thing_is_invalid(elemtng))
                 break;
+            // Keep the source identity even after the short-lived fountain
+            // expires. The same sparkle sprites are also used by other spells.
+            if (thing->model == TngEff_ResearchComplete ||
+                (thing->model >= TngEff_RoomSparkeSmall && thing->model <= TngEff_RoomSparkeLarge
+                 && get_slabmap_for_subtile(thing->mappos.x.stl.num, thing->mappos.y.stl.num)->kind == SlbT_LIBRARY))
+            {
+                elemtng->shot_effect.parent_class_id = TCls_Effect;
+                elemtng->shot_effect.parent_model = thing->model;
+            }
             arg = UNSYNC_RANDOM(DEGREES_360);
             argZ = UNSYNC_RANDOM(DEGREES_180);
             // Setting XY acceleration

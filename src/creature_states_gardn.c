@@ -47,6 +47,7 @@
 #include "thing_objects.h"
 #include "thing_stats.h"
 
+#include "nexus_tavern.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -248,6 +249,9 @@ short creature_to_garden(struct Thing *creatng)
         set_start_state(creatng);
         return 0;
     }
+    // Sit down to a Tavern meal while one is in store, before any Hatchery.
+    if (creature_head_for_tavern_meal(creatng))
+        return 1;
     RoomRole job_rrole = get_room_role_for_job(Job_TAKE_FEED);
     struct CreatureModelConfig* crconf = creature_stats_get_from_thing(creatng);
     if (!player_has_room_of_role(creatng->owner, job_rrole))

@@ -354,7 +354,7 @@ ENG = "Convert the remains of fallen creatures into experience for your living m
 ENG = "Tavern"
 
 [NEXUS_TAVERN_TIP]
-ENG = "Feed your minions and improve their mood when they eat here."
+ENG = "Serves meals that cheer your minions. Your workers stock it with chickens from the Hatchery, and prisoners dropped here are roasted on the spit for extra meals. Bigger Taverns keep more meals."
 
 [SLAB_BLOOD_TIP]
 ENG = "Blood: A pool of blood. Creatures wade through it like water, and wooden bridges can cross it."
@@ -381,7 +381,7 @@ ENG = "Available mana"
 ENG = "Mana generated per second"
 
 [NEXUS_MANA_PURPLE_LOCKED]
-ENG = "Purple locked (workers)"
+ENG = "Capacity reserved for workers (purple)"
 
 [NEXUS_MANA_ORANGE_LOCKED]
 ENG = "Orange locked (defences and upkeep)"

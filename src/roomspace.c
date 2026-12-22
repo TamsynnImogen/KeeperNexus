@@ -35,6 +35,7 @@
 #include "frontmenu_ingame_tabs.h"
 
 #include "keeperfx.hpp"
+#include "room_arena.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -796,6 +797,31 @@ void get_dungeon_build_user_roomspace(struct RoomSpace *roomspace, NetUserId use
         ustate->boxsize = best_roomspace.slab_count;
         *roomspace = best_roomspace;
         ustate->ignore_next_PCtr_LBtnRelease = false;
+        return;
+    }
+    if (rkind == RoK_ARENA)
+    {
+        // The Arena is always built whole: one 5x5 block, or nothing.
+        best_roomspace = create_box_roomspace(best_roomspace, ARENA_SIZE, ARENA_SIZE, slb_x, slb_y);
+        best_roomspace.drag_direction = top_left_to_bottom_right;
+        best_roomspace.slab_count = 0;
+        best_roomspace.invalid_slabs_count = 0;
+        update_slab_grid(&best_roomspace, best_roomspace.drag_direction);
+        const struct Dungeon *dungeon = get_players_num_dungeon(plyr_idx);
+        if ((best_roomspace.slab_count != ARENA_SIZE * ARENA_SIZE)
+            || !arena_box_buildable(plyr_idx, best_roomspace.left, best_roomspace.top)
+            || dungeon_invalid(dungeon) || (dungeon->total_money_owned < ARENA_SIZE * ARENA_SIZE * roomst->cost))
+        {
+            memset(best_roomspace.slab_grid, 0, sizeof(best_roomspace.slab_grid));
+            best_roomspace.invalid_slabs_count = ARENA_SIZE * ARENA_SIZE;
+            best_roomspace.slab_count = 0;
+        }
+        best_roomspace.total_roomspace_cost = best_roomspace.slab_count * roomst->cost;
+        best_roomspace.is_roomspace_a_box = true;
+        best_roomspace.render_roomspace_as_box = true;
+        best_roomspace.one_click_mode_exclusive = false;
+        ustate->boxsize = best_roomspace.slab_count;
+        *roomspace = best_roomspace;
         return;
     }
     if (!ustate->render_roomspace.drag_mode) // reset drag start slab

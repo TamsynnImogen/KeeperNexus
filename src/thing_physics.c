@@ -39,6 +39,7 @@
 #include "map_utils.h"
 #include "game_legacy.h"
 #include "room_mesh.h"
+#include "thing_objects.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -690,6 +691,9 @@ TbBool map_is_solid_at_height(MapSubtlCoord stl_x, MapSubtlCoord stl_y, MapCoord
 static TbBool thing_intersects_subtile(const struct Thing *thing, const struct Coord3d *pos, int radius,
     MapSubtlCoord stl_x, MapSubtlCoord stl_y)
 {
+    if (thing_is_object(thing) && (object_is_mature_food(thing) || object_is_infant_food(thing)
+        || object_is_growing_food(thing)) && room_decoration_at(stl_x, stl_y))
+        return true;
     if (thing_is_creature(thing) && scenery_blocks_creature(thing, stl_x, stl_y))
         return true;
     const struct Map *mapblk = get_map_block_at(stl_x, stl_y);

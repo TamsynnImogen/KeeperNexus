@@ -51,6 +51,8 @@ FRONT_BUTTON_FRAMES = range(2, 17, 3)
 # The Enhanced upscale breaks up the repeating panel textures with hard-edged blocks.
 FRONT_PANELS = set(range(25, 78)) | {79, 80, 81, 82}
 FRONT_STONE = Path(__file__).resolve().parent.parent / "res/menu-frame-stone.png"
+LANDVIEW_SHEETS = {"dkflag00.dat", "lndflag_ens.dat", "lndflag_pin.dat",
+                   "netflag.dat", "netflag_ens.dat", "netflag_pin.dat", "netfont.dat", "maphand.dat"}
 
 
 def read_legacy(path, decoder):
@@ -88,7 +90,7 @@ def palette_image(colours):
     return image
 
 
-def resample_legacy_sprite(legacy, width, height, palette):
+def decode_legacy_sprite(legacy, width, height):
     indices = np.zeros((height, width), dtype=np.uint8)
     coverage = np.zeros_like(indices)
     offset = 0
@@ -106,6 +108,11 @@ def resample_legacy_sprite(legacy, width, height, palette):
                 alpha[x:x + length] = 255
                 offset += run
             x += abs(run)
+    return indices, coverage
+
+
+def resample_legacy_sprite(legacy, width, height, palette):
+    indices, coverage = decode_legacy_sprite(legacy, width, height)
     indexed = Image.frombytes("P", (width, height), indices.tobytes())
     indexed.putpalette(palette.getpalette())
     rgba = indexed.convert("RGBA")
@@ -280,9 +287,22 @@ def make_sheet(runtime, enhanced, art, palette):
                     rgba = rgba.resize((width * SCALE, height * SCALE), Image.Resampling.LANCZOS)
         else:
             continue
-        indexed = rgba.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
+        if art.name in LANDVIEW_SHEETS:
+            # The landview palette contains unrelated colours close to the interpolated
+            # edges of the upscaled art. Keep the colours authored for this sprite.
+            original, coverage = decode_legacy_sprite(legacy, width, height)
+            used = np.unique(original[coverage != 0])
+            if not used.size:
+                continue
+            used[used == 0] = opaque_zero
+            restricted = np.pad(used, (0, 256 - used.size), mode="edge")
+            indexed = rgba.convert("RGB").quantize(
+                palette=palette_image(colours[restricted].ravel().tolist()), dither=Image.Dither.NONE)
+            values = restricted[np.asarray(indexed)]
+        else:
+            indexed = rgba.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
+            values = np.array(indexed, dtype=np.uint8)
         # Preserve opaque pixels mapped to index 0, which the sprite atlas reserves for transparency.
-        values = np.array(indexed, dtype=np.uint8)
         values[values == 0] = opaque_zero
         values[np.asarray(rgba.getchannel("A")) < 128] = 0
         struct.pack_into("<III", records, index * 12, table_end + len(pixels),

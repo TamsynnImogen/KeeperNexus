@@ -187,6 +187,11 @@ enum CreatureStates {
     CrSt_CreatureSaveUnconsciousCreature,
     CrSt_AtCasinoRoom,
     CrSt_GamblingInCasino,
+    CrSt_ImpTakesTavernFood,
+    CrSt_ImpDeliversTavernFood,
+    CrSt_CreatureEatingAtTavern,
+    CrSt_CreatureToTavernSpit,
+    CrSt_RoastingAtTavern,
     CrSt_ListEnd,
 };
 
@@ -198,6 +203,10 @@ enum CreatureTrainingModes {
     CrTrMd_TurnToTrainPost,
     CrTrMd_DoTrainWithTrainPost,
     CrTrMd_PartnerTraining,
+    CrTrMd_ArenaWait,    // walking to a place in the bleachers
+    CrTrMd_ArenaWatch,   // watching, and cheering when a fight is on
+    CrTrMd_ArenaEnter,   // going down the ladder to a duel
+    CrTrMd_ArenaReady,   // at its mark in the pit
 };
 
 enum CreatureStateTypes {

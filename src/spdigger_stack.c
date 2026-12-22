@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "spdigger_stack.h"
+#include "kfx/rust_bridge.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -53,6 +54,7 @@
 #include "front_simple.h"
 #include "game_legacy.h"
 #include "nexus_aspects.h"
+#include "nexus_tavern.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -60,7 +62,6 @@ extern "C" {
 #endif
 /******************************************************************************/
 
-static long const dig_pos[] = {0, -1, 1};
 static long r_stackpos;
 static struct DiggerStack reinforce_stack[DIGGER_TASK_MAX_COUNT];
 
@@ -2285,33 +2286,10 @@ TbBool imp_already_reinforcing_at_excluding(struct Thing *spdigtng, MapSubtlCoor
     return false;
 }
 
-void get_sorted_small_around_side_of_slab(MapCoord dstcor_x, MapCoord dstcor_y, MapCoord srccor_x, MapCoord srccor_y, int sorted_sides[4])
+static struct KfxDigPlan plan_worker_faces(const struct Thing *thing, MapSubtlCoord x, MapSubtlCoord y)
 {
-    MapCoordDelta delta_x;
-    MapCoordDelta delta_y;
-    delta_x = dstcor_x - (MapCoordDelta)srccor_x;
-    delta_y = dstcor_y - (MapCoordDelta)srccor_y;
-
-    int side_y_near = (delta_y > 0) ? 0 : 2;
-    int side_y_far  = (delta_y > 0) ? 2 : 0;
-
-    int side_x_near = (delta_x > 0) ? 3 : 1;
-    int side_x_far  = (delta_x > 0) ? 1 : 3;
-
-    int abs_dy = abs(delta_y);
-    int abs_dx = abs(delta_x);
-
-    if (abs_dy > abs_dx) {
-        sorted_sides[0] = side_y_near;
-        sorted_sides[1] = side_x_near;
-        sorted_sides[2] = side_x_far;
-        sorted_sides[3] = side_y_far;
-    } else {
-        sorted_sides[0] = side_x_near;
-        sorted_sides[1] = side_y_near;
-        sorted_sides[2] = side_y_far;
-        sorted_sides[3] = side_x_far;
-    }
+    return kfx_dig_plan(subtile_coord_center(x), subtile_coord_center(y),
+        thing->mappos.x.val, thing->mappos.y.val);
 }
 
 long check_out_uncrowded_reinforce_position(struct Thing *thing, SubtlCodedCoords stl_num, MapSubtlCoord *retstl_x, MapSubtlCoord *retstl_y)
@@ -2322,17 +2300,12 @@ long check_out_uncrowded_reinforce_position(struct Thing *thing, SubtlCodedCoord
     basestl_y = stl_num_decode_y(stl_num);
     int i;
 
-    int sorted_sides[4];
-    get_sorted_small_around_side_of_slab(subtile_coord_center(basestl_x), subtile_coord_center(basestl_y), thing->mappos.x.val, thing->mappos.y.val, sorted_sides);
-
+    const struct KfxDigPlan plan = plan_worker_faces(thing, basestl_x, basestl_y);
     long ret = 0;
     for (i=0; i < SMALL_AROUND_LENGTH; i++)
     {
-        int idx = sorted_sides[i];
-        MapSubtlCoord stl_x;
-        MapSubtlCoord stl_y;
-        stl_x = basestl_x + 2 * (long)small_around[idx].delta_x;
-        stl_y = basestl_y + 2 * (long)small_around[idx].delta_y;
+        MapSubtlCoord stl_x = basestl_x + plan.faces[i][0].x;
+        MapSubtlCoord stl_y = basestl_y + plan.faces[i][0].y;
         if (slab_is_players_land(thing->owner, subtile_slab(stl_x), subtile_slab(stl_y)))
         {
             if (!imp_already_reinforcing_at_excluding(thing, stl_x, stl_y))
@@ -2359,124 +2332,60 @@ long check_out_uncrowded_reinforce_position(struct Thing *thing, SubtlCodedCoord
     return ret;
 }
 
-long check_place_to_dig_and_get_drop_position(PlayerNumber plyr_idx, SubtlCodedCoords stl_num, MapSubtlCoord *retstl_x, MapSubtlCoord *retstl_y)
+// Keep the map queries, reservations and pathfinding in their original order.
+// Dropping tests existing occupants only. Walking also reserves incoming Imps.
+static long find_dig_position(struct Thing *worker, PlayerNumber owner, SubtlCodedCoords stl_num,
+    MapSubtlCoord *retstl_x, MapSubtlCoord *retstl_y)
 {
-    struct SlabMap *place_slb;
-    MapSubtlCoord place_x;
-    MapSubtlCoord place_y;
-    long base_x;
-    long base_y;
-    long stl_x;
-    long stl_y;
-    long i;
-    long k;
-    long n;
-    long nstart;
-    SYNCDBG(18,"Starting");
-    place_x = stl_num_decode_x(stl_num);
-    place_y = stl_num_decode_y(stl_num);
-    if (!block_has_diggable_side(subtile_slab(place_x), subtile_slab(place_y)))
+    const MapSubtlCoord x = stl_num_decode_x(stl_num);
+    const MapSubtlCoord y = stl_num_decode_y(stl_num);
+    if (!block_has_diggable_side(subtile_slab(x), subtile_slab(y)))
         return 0;
-    place_slb = get_slabmap_for_subtile(place_x,place_y);
-    n = PLAYER_RANDOM(plyr_idx, SMALL_AROUND_SLAB_LENGTH);
-
-    for (i = 0; i < SMALL_AROUND_SLAB_LENGTH; i++)
+    const struct SlabMap *slab = get_slabmap_for_subtile(x, y);
+    const struct KfxDigPlan plan = worker
+        ? plan_worker_faces(worker, x, y)
+        : kfx_dig_drop_plan(PLAYER_RANDOM(owner, SMALL_AROUND_SLAB_LENGTH));
+    for (int i = 0; i < SMALL_AROUND_LENGTH; ++i)
     {
-      base_x = place_x + 2 * (long)small_around[n].delta_x;
-      base_y = place_y + 2 * (long)small_around[n].delta_y;
-      if (valid_dig_position(plyr_idx, base_x, base_y))
-      {
-          for (k = 0; k < sizeof(dig_pos)/sizeof(dig_pos[0]); k++)
-          {
-              if ( k )
-              {
-                nstart = ((n + dig_pos[k]) & 3);
-                stl_x = base_x + small_around[nstart].delta_x;
-                stl_y = base_y + small_around[nstart].delta_y;
-              } else
-              {
-                stl_x = base_x;
-                stl_y = base_y;
-              }
-              if (valid_dig_position(plyr_idx, stl_x, stl_y))
-              {
-                    if ((place_slb->kind != SlbT_GEMS) || !gold_pile_with_maximum_at_xy(stl_x, stl_y))
-                      if (!imp_already_digging_at_excluding(INVALID_THING, stl_x, stl_y))
-                      {
-                          *retstl_x = stl_x;
-                          *retstl_y = stl_y;
-                          return 1;
-                      }
-              }
-          }
-      }
-      n = (n+1) % 4;
+        const struct KfxDigOffset *face = plan.faces[i];
+        if (!valid_dig_position(owner, x + face[0].x, y + face[0].y))
+            continue;
+        for (int k = 0; k < 3; ++k)
+        {
+            const MapSubtlCoord sx = x + face[k].x;
+            const MapSubtlCoord sy = y + face[k].y;
+            if (!valid_dig_position(owner, sx, sy)
+                || (slab->kind == SlbT_GEMS && gold_pile_with_maximum_at_xy(sx, sy))
+                || imp_already_digging_at_excluding(worker ? worker : INVALID_THING, sx, sy))
+                continue;
+            if (worker)
+            {
+                if (imp_will_soon_be_working_at_excluding(worker, sx, sy))
+                    continue;
+                struct Coord3d pos;
+                set_coords_to_subtile_center(&pos, sx, sy, 0);
+                pos.z.val = get_thing_height_at(worker, &pos);
+                if (!creature_can_navigate_to_with_storage(worker, &pos, NavRtF_Default))
+                    continue;
+            }
+            *retstl_x = sx;
+            *retstl_y = sy;
+            return 1;
+        }
     }
     return 0;
 }
 
+long check_place_to_dig_and_get_drop_position(PlayerNumber plyr_idx, SubtlCodedCoords stl_num, MapSubtlCoord *retstl_x, MapSubtlCoord *retstl_y)
+{
+    SYNCDBG(18,"Starting");
+    return find_dig_position(NULL, plyr_idx, stl_num, retstl_x, retstl_y);
+}
+
 long check_place_to_dig_and_get_position(struct Thing *thing, SubtlCodedCoords stl_num, MapSubtlCoord *retstl_x, MapSubtlCoord *retstl_y)
 {
-    struct SlabMap *place_slb;
-    struct Coord3d pos;
-    MapSubtlCoord place_x;
-    MapSubtlCoord place_y;
-    long base_x;
-    long base_y;
-    long stl_x;
-    long stl_y;
-    long i;
-    long k;
     SYNCDBG(18,"Starting");
-    place_x = stl_num_decode_x(stl_num);
-    place_y = stl_num_decode_y(stl_num);
-    if (!block_has_diggable_side(subtile_slab(place_x), subtile_slab(place_y)))
-        return 0;
-
-    int sorted_sides[4];
-    get_sorted_small_around_side_of_slab(subtile_coord_center(place_x), subtile_coord_center(place_y), thing->mappos.x.val, thing->mappos.y.val, sorted_sides);
-
-    place_slb = get_slabmap_for_subtile(place_x,place_y);
-
-    for (i = 0; i < SMALL_AROUND_LENGTH; i++)
-    {
-      int idx1 = sorted_sides[i];
-      base_x = place_x + 2 * (long)small_around[idx1].delta_x;
-      base_y = place_y + 2 * (long)small_around[idx1].delta_y;
-      if (valid_dig_position(thing->owner, base_x, base_y))
-      {
-          for (k = 0; k < sizeof(dig_pos)/sizeof(dig_pos[0]); k++)
-          {
-              if ( k )
-              {
-                int idx2 = ((idx1 + dig_pos[k]) & 3);
-                stl_x = base_x + small_around[idx2].delta_x;
-                stl_y = base_y + small_around[idx2].delta_y;
-              } else
-              {
-                stl_x = base_x;
-                stl_y = base_y;
-              }
-              if (valid_dig_position(thing->owner, stl_x, stl_y))
-              {
-                    if ((place_slb->kind != SlbT_GEMS) || !gold_pile_with_maximum_at_xy(stl_x, stl_y))
-                      if (!imp_already_digging_at_excluding(thing, stl_x, stl_y))
-                        if (!imp_will_soon_be_working_at_excluding(thing, stl_x, stl_y))
-                        {
-                          set_coords_to_subtile_center(&pos, stl_x, stl_y, 0);
-                          pos.z.val = get_thing_height_at(thing, &pos);
-                          if (creature_can_navigate_to_with_storage(thing, &pos, NavRtF_Default))
-                          {
-                              *retstl_x = stl_x;
-                              *retstl_y = stl_y;
-                              return 1;
-                          }
-                        }
-              }
-          }
-      }
-    }
-    return 0;
+    return find_dig_position(thing, thing->owner, stl_num, retstl_x, retstl_y);
 }
 
 struct Thing *check_place_to_pickup_dead_body(struct Thing *creatng, long stl_x, long stl_y)
@@ -2917,6 +2826,7 @@ TbBool imp_stack_update(struct Thing *creatng)
     add_unclaimed_gold_to_imp_stack(dungeon, DIGGER_TASK_MAX_COUNT/64);
     add_dig_tasks_to_imp_stack(creatng, dungeon, DIGGER_TASK_MAX_COUNT*5/8, DigTaskStack_Gems);
     add_unclaimed_traps_to_imp_stack(dungeon, DIGGER_TASK_MAX_COUNT/4);
+    add_tavern_food_to_imp_stack(dungeon, DIGGER_TASK_MAX_COUNT/8);
     add_dig_tasks_to_imp_stack(creatng, dungeon, DIGGER_TASK_MAX_COUNT*5/8, DigTaskStack_Undug);
     add_pretty_and_convert_to_imp_stack(dungeon, DIGGER_TASK_MAX_COUNT*5/8);
     add_unclaimed_gold_to_imp_stack(dungeon, DIGGER_TASK_MAX_COUNT/3);
@@ -3508,6 +3418,9 @@ TbBool check_out_imp_stack(struct Thing *creatng)
             break;
         case DigTsk_PicksUpGoldPile:
             ret = check_out_worker_pickup_gold_pile(creatng, dstack);
+            break;
+        case DigTsk_FetchTavernFood:
+            ret = check_out_worker_fetch_tavern_food(creatng, dstack);
             break;
         case DigTsk_DigOrMine:
             ret = check_out_worker_dig_or_mine(creatng, dstack);

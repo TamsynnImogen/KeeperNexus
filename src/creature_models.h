@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-enum { CreatureMeshMaxVertices = 8192, CreatureMeshMaxFaces = 8192, CreatureMeshMaxBones = 64, CreatureMeshMaxClips = 32 };
+enum { CreatureMeshMaxVertices = 65535, CreatureMeshMaxFaces = 131072, CreatureMeshMaxBones = 256, CreatureMeshMaxClips = 32 };
 
 struct CreatureMeshClip {
     char name[16];
@@ -37,6 +37,11 @@ struct CreatureMesh {
     const unsigned char *skin_data;   // 4 bone indices then 4 weights (sum 255) per vertex
     const unsigned char *face_data;   // 3 uint16 vertex indices per face
     struct CreatureMeshClip clip[CreatureMeshMaxClips];
+    unsigned int height; // map units, zero for legacy models
+    float unit; // map units per stored coordinate
+    unsigned int lod_count; // additional levels, sharing the clip data
+    const struct CreatureMesh *lods;
+    const void *cloth;
 };
 
 struct CreatureMeshBindTransform {
@@ -48,6 +53,8 @@ struct Thing;
 
 /** The model for a creature kind, loaded on first use, or NULL when it has none. */
 const struct CreatureMesh *creature_mesh_for_model(ThingModel crmodel);
+/** Preserve a requested graphics slot when several slots share a sprite. */
+void creature_mesh_note_slot(const struct Thing *thing, int slot);
 /** Clip that matches the creature's current sprite animation, or -1. */
 int creature_mesh_clip_for_thing(const struct CreatureMesh *mesh, const struct Thing *thing, float *progress);
 /** Use the authored sleep clip, or a quiet pose when the model has no sleep clip. */

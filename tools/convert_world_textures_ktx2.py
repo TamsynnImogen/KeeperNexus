@@ -38,7 +38,7 @@ def convert(source, *, terrain):
     descriptor = rgba8_descriptor()
     with Image.open(source) as image:
         width, height = image.size
-        if width != TILE_SIZE or height == 0 or height % TILE_SIZE or (not terrain and height != TILE_SIZE):
+        if (terrain and (width != TILE_SIZE or height == 0 or height % TILE_SIZE)) or (not terrain and (width != height or width not in (512, 1024))):
             raise ValueError(f"Unsupported texture size {width}x{height} in {source}")
         layers = height // TILE_SIZE if terrain else 0
         pixel_bytes = width * height * 4
@@ -49,7 +49,7 @@ def convert(source, *, terrain):
         descriptor_offset = struct.calcsize(header_format) + struct.calcsize("<3Q")
         pixel_offset = (descriptor_offset + len(descriptor) + 3) & ~3
         header = struct.pack(header_format, KTX2_IDENTIFIER, VK_FORMAT_R8G8B8A8_UNORM,
-                             1, TILE_SIZE, TILE_SIZE, 0, layers, 1, 0, 0,
+                             1, width, width, 0, layers, 1, 0, 0,
                              descriptor_offset, len(descriptor), 0, 0, 0, 0)
         level = struct.pack("<3Q", pixel_offset, pixel_bytes, pixel_bytes)
 
@@ -60,8 +60,8 @@ def convert(source, *, terrain):
                 output.write(level)
                 output.write(descriptor)
                 output.write(bytes(pixel_offset - output.tell()))
-                for y in range(0, height, TILE_SIZE):
-                    output.write(image.crop((0, y, width, y + TILE_SIZE)).convert("RGBA").tobytes())
+                for y in range(0, height, width):
+                    output.write(image.crop((0, y, width, y + width)).convert("RGBA").tobytes())
                 output.close()
                 temporary.chmod(0o644)
                 os.replace(temporary, target)

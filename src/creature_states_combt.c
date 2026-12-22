@@ -1382,9 +1382,7 @@ short creature_combat_flee(struct Thing *creatng)
         {
             if (creature_move_to(creatng, &cctrl->flee_pos, cctrl->max_speed, 0, 0) == -1)
             {
-                cctrl->flee_pos.x.val = creatng->mappos.x.val;
-                cctrl->flee_pos.y.val = creatng->mappos.y.val;
-                cctrl->flee_pos.z.val = creatng->mappos.z.val;
+                setup_combat_flee_position(creatng);
             }
             cctrl->flee_start_turn = get_gameturn();
         } else
@@ -1396,9 +1394,7 @@ short creature_combat_flee(struct Thing *creatng)
             if (turns_in_flee <= escape_turns)
             {
                 if (creature_move_to(creatng, &cctrl->flee_pos, cctrl->max_speed, 0, 0) == -1) {
-                    cctrl->flee_pos.x.val = creatng->mappos.x.val;
-                    cctrl->flee_pos.y.val = creatng->mappos.y.val;
-                    cctrl->flee_pos.z.val = creatng->mappos.z.val;
+                    setup_combat_flee_position(creatng);
                 }
             } else
             {
